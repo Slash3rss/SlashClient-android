@@ -11,10 +11,13 @@ import java.util.Base64
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/** A live connection to a server (RFC 6455, text only). Android has no WebSocket of its own, and a library for one connection is a lot. */
-class WebSocket(private val url: String, private val onText: (String) -> Unit) {
+/** A live connection to a server (RFC 6455). Android has no WebSocket of its own, and a library for one connection is a lot. */
+class WebSocket(private val url: String, private val onBytes: (ByteArray) -> Unit = {}, private val onText: (String) -> Unit) {
     @Volatile private var socket: Socket? = null
     @Volatile private var closed = false
+    /** Why the server closed the connection, when it said. */
+    var reason = ""
+        private set
 
     /** Connects, sends `hello` and reads until the end; returns the server's close code, 1006 when there was none. */
     fun run(hello: String): Int {
@@ -28,6 +31,8 @@ class WebSocket(private val url: String, private val onText: (String) -> Unit) {
             plain.connect(InetSocketAddress(at.host, port), 15_000)
             // the server pings every 30 s: a phone that changed networks notices by the silence
             plain.soTimeout = 75_000
+            // a player's steps in a friend's world must not wait for more to send
+            plain.tcpNoDelay = true
             val s = if (!tls) plain else (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, at.host, port, true).apply {
                 this as SSLSocket
                 // a bare TLS socket checks the certificate but not whose it is
@@ -63,6 +68,7 @@ class WebSocket(private val url: String, private val onText: (String) -> Unit) {
 
     private fun read(input: DataInputStream): Int {
         val message = ByteArrayOutputStream()
+        var text = true
         while (true) {
             val first = input.readUnsignedByte()
             val second = input.readUnsignedByte()
@@ -70,14 +76,19 @@ class WebSocket(private val url: String, private val onText: (String) -> Unit) {
             if (second and 128 != 0 || size < 0 || size + message.size() > MAX) throw IOException("bad frame")
             val data = ByteArray(size.toInt()).also(input::readFully)
             when (first and 15) {
-                0, 1 -> {
+                0, 1, 2 -> {
+                    if (first and 15 != 0) text = first and 15 == 1
                     message.write(data)
                     if (first and 128 != 0) {
-                        onText(String(message.toByteArray()))
+                        if (text) onText(String(message.toByteArray())) else onBytes(message.toByteArray())
                         message.reset()
                     }
                 }
-                8 -> return if (data.size >= 2) (data[0].toInt() and 255 shl 8) or (data[1].toInt() and 255) else 1005
+                8 -> {
+                    if (data.size < 2) return 1005
+                    reason = String(data, 2, data.size - 2)
+                    return (data[0].toInt() and 255 shl 8) or (data[1].toInt() and 255)
+                }
                 9 -> frame(10, data)
             }
         }
@@ -85,6 +96,7 @@ class WebSocket(private val url: String, private val onText: (String) -> Unit) {
 
     /** Not from the screen's thread. */
     fun send(text: String) = frame(1, text.toByteArray())
+    fun send(data: ByteArray) = frame(2, data)
 
     @Synchronized
     private fun frame(kind: Int, data: ByteArray) {

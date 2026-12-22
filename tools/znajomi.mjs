@@ -1,5 +1,5 @@
 // Friends and chat of the phone against the real server and the real chat code of the launcher on a PC, all on this machine.
-//   node tools/znajomi.mjs           starts the server, plays the PC's side and runs SocialLiveTest
+//   node tools/znajomi.mjs           starts the server, plays the PC's side and runs SocialLiveTest and BridgeLiveTest
 //   node --experimental-transform-types tools/znajomi.mjs vectors   writes app/src/test/resources/chat-vectors.json anew
 // Needs Node 24 and the SlashClient repository: SLASHCLIENT=<folder>, by default next to this one.
 import { spawn } from 'node:child_process';
@@ -103,7 +103,7 @@ let stop = false;
 const loop = (async () => { while (!stop) { await turn().catch((e) => console.error('PC:', e.message)); await new Promise((r) => setTimeout(r, 400)); } })();
 
 const runner = process.env.GRADLE ?? (existsSync(join(here, '../g.sh')) ? '../g.sh' : './gradlew');
-const code = await new Promise((ok) => spawn(process.env.SHELL ?? 'bash', [runner, 'testDebugUnitTest', '--rerun', '--tests', 'SocialLiveTest'], { cwd: here, env: { ...process.env, SLASH_SERVER: url }, stdio: 'inherit' }).on('exit', ok));
+const code = await new Promise((ok) => spawn(process.env.SHELL ?? 'bash', [runner, 'testDebugUnitTest', '--rerun', '--tests', 'SocialLiveTest', '--tests', 'BridgeLiveTest'], { cwd: here, env: { ...process.env, SLASH_SERVER: url }, stdio: 'inherit' }).on('exit', ok));
 stop = true;
 await loop;
 console.log(code === 0 ? 'OK' : `failed (${code})`);

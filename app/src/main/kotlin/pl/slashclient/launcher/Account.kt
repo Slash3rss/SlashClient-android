@@ -89,10 +89,17 @@ object Accounts {
         }
     }
 
-    /** The chosen account with a session good for some hours of play; without a connection, the old one: own worlds still work. */
-    fun fresh(context: Context): Account? {
-        val old = load(context) ?: return null
-        if (old.refresh.isEmpty() || old.expiresAt - System.currentTimeMillis() > 12 * 3600_000L) return old
+    private val renewing = Any()
+
+    /**
+     * The chosen account (or `uuid`'s) with a session good for some hours of play, `left` ms at least; without a connection,
+     * the old one: own worlds still work. One at a time: the launcher and the game may ask at once.
+     */
+    fun fresh(context: Context, uuid: String? = null, left: Long = 12 * 3600_000L): Account? = synchronized(renewing) { renew(context, uuid, left) }
+
+    private fun renew(context: Context, uuid: String?, left: Long): Account? {
+        val old = saved(context).run { if (uuid == null) chosen else all.firstOrNull { it.uuid == uuid } } ?: return null
+        if (old.refresh.isEmpty() || old.expiresAt - System.currentTimeMillis() > left) return old
         val (status, body) = try {
             post("$MS/token", mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID, "refresh_token" to old.refresh, "scope" to SCOPE))
         } catch (e: IOException) {

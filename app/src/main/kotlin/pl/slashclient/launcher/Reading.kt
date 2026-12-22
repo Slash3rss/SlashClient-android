@@ -177,6 +177,18 @@ enum class Wiki(val title: String, private val site: Article.Site, private val b
         }
     }
 
+    /** For a Minecraft wiki: the first of the titles it has a page of, and that page's name on the wiki in the language `other`. */
+    fun first(cache: File, titles: List<String>, other: String = ""): Pair<String, String?>? = WebText.json {
+        val asked = titles.filter { it.isNotEmpty() }.distinct().ifEmpty { return@json null }
+        val more = if (other.isEmpty()) "" else "&prop=langlinks&lllang=$other"
+        val q = JSONObject(WebText.get(cache, "$base/api.php?format=json&formatversion=2&action=query&redirects=1&titles=${WebText.enc(asked.joinToString("|"))}$more", KEEP)).optJSONObject("query") ?: return@json null
+        fun step(list: String, title: String) = q.optJSONArray(list).rows().firstOrNull { it.text("from") == title }?.text("to") ?: title
+        asked.firstNotNullOfOrNull { title ->
+            val real = step("redirects", step("normalized", title))
+            q.optJSONArray("pages").rows().firstOrNull { it.text("title") == real && !it.optBoolean("missing") && !it.optBoolean("invalid") }
+        }?.let { p -> p.text("title") to p.optJSONArray("langlinks").rows().firstOrNull()?.text("title") }
+    }
+
     private fun query(vararg q: Pair<String, String>) = "$base/query/" + WebText.enc(JSONObject(q.toMap()).toString())
 
     /** The categories and pages from the side menu of SkyUp's wiki. */

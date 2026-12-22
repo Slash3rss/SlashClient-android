@@ -69,7 +69,8 @@ class GameActivity : SDLActivity() {
         val net = getSystemService(ConnectivityManager::class.java)
         writeDns(net.getLinkProperties(net.activeNetwork))
         net.registerDefaultNetworkCallback(network)
-        launch = Game.arguments(this, Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0), w, h, dns, intent.getStringArrayExtra("quick").orEmpty().toList())
+        val account = Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0)
+        launch = Game.arguments(this, account, w, h, dns, intent.getStringArrayExtra("quick").orEmpty().toList(), GameLink.start(this, profile, account))
         SDLSurface.scale = scale
         super.onCreate(state)
         controls = TouchControls(this, scale)
@@ -83,6 +84,7 @@ class GameActivity : SDLActivity() {
 
     override fun onResume() {
         super.onResume()
+        GameLink.screen = this
         later.removeCallbacks(stopWaiting)
         countedTo = SystemClock.elapsedRealtime()
         later.postDelayed(count, 30_000L)
@@ -90,6 +92,7 @@ class GameActivity : SDLActivity() {
     }
 
     override fun onPause() {
+        GameLink.screen = null
         controls.letGo()
         later.removeCallbacks(count)
         countTime()

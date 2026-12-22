@@ -419,25 +419,33 @@ internal fun MainActivity.ChatPage() {
 }
 
 private fun MainActivity.sendPicture(id: String, group: Boolean, uri: Uri) = talk { s ->
-    val (side, quality) = s.pictureLook()
-    val picture = try {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
-            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val scale = minOf(1f, side.toFloat() / maxOf(info.size.width, info.size.height))
-            d.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
-        }
-    } catch (e: java.io.IOException) {
-        throw Problem(t("Nie udało się odczytać tego zdjęcia.", "This picture could not be read."))
-    }
-    // made anew, so where and when it was taken stays on the phone
-    val jpeg = (listOf(quality) + listOf(80, 70, 55).filter { it < quality }).firstNotNullOfOrNull { q ->
-        ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray().takeIf { it.size <= Social.MAX_PICTURE }
-    } ?: throw SocialError("too_large", 0)
+    val (jpeg, w, h) = packPicture(ImageDecoder.createSource(contentResolver, uri), s)
     try {
-        s.sendPicture(id, group, jpeg, picture.width, picture.height)
+        s.sendPicture(id, group, jpeg, w, h)
     } catch (e: NoKeys) {
         throw Problem(t("Znajomy ma starszy launcher bez szyfrowania: zdjęcie nie zostało wysłane.", "Your friend has an older launcher without encryption: the picture was not sent."))
     }
+}
+
+/** A picture not bigger than `side`. */
+internal fun readPicture(source: ImageDecoder.Source, side: Int): Bitmap = try {
+    ImageDecoder.decodeBitmap(source) { d, info, _ ->
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val scale = minOf(1f, side.toFloat() / maxOf(info.size.width, info.size.height))
+        d.setTargetSize(maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt()))
+    }
+} catch (e: java.io.IOException) {
+    throw Problem(t("Nie udało się odczytać tego zdjęcia.", "This picture could not be read."))
+}
+
+/** Ready to send: a JPEG as big as the server takes, and its size. Made anew, so where and when it was taken stays on the phone. */
+internal fun packPicture(source: ImageDecoder.Source, s: Social): Triple<ByteArray, Int, Int> {
+    val (side, quality) = s.pictureLook()
+    val picture = readPicture(source, side)
+    val jpeg = (listOf(quality) + listOf(80, 70, 55).filter { it < quality }).firstNotNullOfOrNull { q ->
+        ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray().takeIf { it.size <= Social.MAX_PICTURE }
+    } ?: throw SocialError("too_large", 0)
+    return Triple(jpeg, picture.width, picture.height)
 }
 
 @Composable
@@ -459,7 +467,8 @@ private fun MainActivity.Bubble(m: Message, before: Message?, state: SocialState
                     val until = m.invite.optLong("expiresAt")
                     Text(t("Zaproszenie do gry", "Invitation to play"), fontWeight = FontWeight.Bold)
                     Text(listOf(m.invite.optString("server"), m.invite.optString("version")).filter { it.isNotEmpty() }.joinToString(" · "))
-                    Note(if (until in 1..System.currentTimeMillis()) t("Wygasło.", "Expired.") else t("Wpisz ten adres w grze, w Trybie wielu graczy.", "Type this address in the game, under Multiplayer."))
+                    if (until in 1..System.currentTimeMillis()) Note(t("Wygasło.", "Expired."))
+                    else if (!mine) TextButton({ play(LastPlace(m.invite.optString("server"), null).arguments) }) { Text(t("Dołącz", "Join")) }
                 }
                 m.picture != null -> ChatPicture(m)
                 gif != null -> Remote(gif.first, Modifier.width(220.dp).aspectRatio(gif.second).semantics { contentDescription = "GIF" })

@@ -108,8 +108,11 @@ object Game {
 
     fun log(context: Context) = File(context.filesDir, "game-log.txt")
 
-    /** What native/game.cpp takes: log file, Java home, working folder, main class, Java's options, "--", the game's arguments. `quick`: straight to a server or a world. */
-    fun arguments(context: Context, account: Account, width: Int, height: Int, dns: File, quick: List<String> = emptyList()): Array<String> {
+    /**
+     * What native/game.cpp takes: log file, Java home, working folder, main class, Java's options, "--", the game's arguments.
+     * `quick`: straight to a server or a world. `bridge`: how the mod finds the launcher (GameLink).
+     */
+    fun arguments(context: Context, account: Account, width: Int, height: Int, dns: File, quick: List<String> = emptyList(), bridge: List<String> = emptyList()): Array<String> {
         val profile = Profiles.current(context)
         val version = profile.version
         val dir = profile.dir
@@ -140,6 +143,7 @@ object Game {
             "-Djna.nosys=true",
             "-DFabricMcEmu=net.minecraft.client.main.Main",
             "-Dminecraft.launcher.brand=SlashClient",
+            *bridge.toTypedArray(),
             "--",
             // without the real size the game assumes 854x480 and puts every touch in the wrong place
             "--width", "$width", "--height", "$height",
