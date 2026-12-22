@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** One line of assets/files.txt: everything the game needs, with its hash, listed when the app was built. */
+/** One line of a version's files.txt: everything the game needs, with its hash, listed when the app was built. */
 class GameFile(line: String) {
     val sha1: String
     val size: Long
@@ -49,19 +49,37 @@ object Install {
 
     val state = MutableStateFlow<State>(State.Idle)
 
-    fun gameDir(context: Context) = File(context.filesDir, "game")
+    /** Game versions this app can start, the newest first. */
+    fun versions(context: Context) = context.assets.list("versions")!!.sortedWith(compareByDescending(versionOrder) { it })
+
+    val versionOrder = Comparator<String> { a, b ->
+        val x = a.split('.').map { it.toInt() }
+        val y = b.split('.').map { it.toInt() }
+        (0 until maxOf(x.size, y.size)).map { (x.getOrElse(it) { 0 }).compareTo(y.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: 0
+    }
+
+    /** Libraries and sounds, which the versions share. 26.3 also has its own files here, from when it was the only one. */
+    fun shared(context: Context) = File(context.filesDir, "game")
+
+    /** The version's own folder: its worlds, settings and mods. Apart, because a newer game changes a world for good. */
+    fun gameDir(context: Context, version: String = Settings(context).version) =
+        if (version == "26.3") shared(context) else File(context.filesDir, "versions/$version")
+
+    fun place(shared: File, own: File, path: String) = File(if (path.startsWith("assets/") || path.startsWith("libraries/")) shared else own, path)
     fun javaDir(context: Context) = File(context.filesDir, "jre")
 
-    fun files(context: Context) = context.assets.open("files.txt").bufferedReader().readLines().filter { it.isNotBlank() }.map(::GameFile)
+    fun files(context: Context, version: String) = context.assets.open("versions/$version/files.txt").bufferedReader().readLines().filter { it.isNotBlank() }.map(::GameFile)
 
     /** A file gets its name only after its hash was checked, so its size is enough to know it is whole. */
-    fun missing(dir: File, files: List<GameFile>) = files.filter { File(dir, it.path).length() != it.size }
+    fun missing(shared: File, own: File, files: List<GameFile>) = files.filter { place(shared, own, it.path).length() != it.size }
+
+    fun missing(context: Context, version: String) = missing(shared(context), gameDir(context, version), files(context, version))
 
     /** Downloads what is missing and unpacks Java; blocks until done. Interrupted, it goes on from the last whole file. */
-    fun run(context: Context) {
-        val dir = gameDir(context)
-        val files = files(context)
-        val todo = missing(dir, files)
+    fun run(context: Context, version: String) {
+        val dir = gameDir(context, version)
+        val files = files(context, version)
+        val todo = missing(context, version)
         val left = todo.sumOf { it.size }
         val total = files.sumOf { it.size }
         val needJava = !javaReady(context)
@@ -80,7 +98,7 @@ object Install {
         try {
             val jobs: List<Future<*>> = todo.map { f ->
                 pool.submit {
-                    download(f, File(dir, f.path)) { done.addAndGet(it.toLong()); report() }
+                    download(f, place(shared(context), dir, f.path)) { done.addAndGet(it.toLong()); report() }
                 }
             }
             for (j in jobs) {
@@ -96,17 +114,25 @@ object Install {
         // an older Fabric API of ours next to the new one would stop the game
         val ours = files.map { File(dir, it.path) }.toSet()
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
-        copyAsset(context, "slashclient-hud.jar", File(dir, "mods/slashclient-hud.jar"))
+        copyAsset(context, "versions/$version/slashclient-hud.jar", File(dir, "mods/slashclient-hud.jar"))
         copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
-        marker(context).writeText(version(context))
+        // a new version starts with the servers and settings of the newest older one the player has
+        versions(context).filter { versionOrder.compare(it, version) < 0 }.map { gameDir(context, it) }.firstOrNull { File(it, "options.txt").exists() }?.let { old ->
+            for (name in listOf("options.txt", "servers.dat", "config/slashclient-hud.json")) {
+                val from = File(old, name)
+                val to = File(dir, name)
+                if (from.exists() && !to.exists()) from.copyTo(to)
+            }
+        }
+        marker(dir).writeText(build(context))
     }
 
     /** Everything is on the phone and from this version of the app. */
-    fun ready(context: Context) = javaReady(context) && marker(context).let { it.exists() && it.readText() == version(context) } &&
-        missing(gameDir(context), files(context)).isEmpty()
+    fun ready(context: Context, version: String) = javaReady(context) && marker(gameDir(context, version)).let { it.exists() && it.readText() == build(context) } &&
+        missing(context, version).isEmpty()
 
-    private fun marker(context: Context) = File(context.filesDir, "installed")
-    private fun version(context: Context) = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+    private fun marker(dir: File) = File(dir, "installed")
+    private fun build(context: Context) = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
     private fun javaReady(context: Context) = File(javaDir(context), "slash-size").let { it.exists() && it.readText() == javaSize(context) }
     private fun javaSize(context: Context) = context.assets.openFd("jre.zip").use { it.length.toString() }
 
@@ -206,7 +232,7 @@ class InstallService : Service() {
         Install.state.value = Install.State.Working(0, 0)
         Thread {
             Install.state.value = try {
-                Install.run(this)
+                Install.run(this, Settings(this).version)
                 Install.State.Ready
             } catch (e: Problem) {
                 Install.State.Failed(e.message!!)

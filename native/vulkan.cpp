@@ -76,6 +76,17 @@ static VKAPI_ATTR VkResult VKAPI_CALL fineAcquire(VkDevice d, VkSwapchainKHR s, 
     return fine(acquire(d, s, t, sem, f, i));
 }
 
+// From 26.4 on the game names every Vulkan object for debugging tools whenever the phone offers it. Players gain
+// nothing from it and some drivers crash on it (the emulator's does), so the game is not told about it.
+static PFN_vkEnumerateInstanceExtensionProperties extensions;
+static VKAPI_ATTR VkResult VKAPI_CALL quietExtensions(const char* layer, uint32_t* n, VkExtensionProperties* out) {
+    VkResult r = extensions(layer, n, out);
+    for (uint32_t i = 0; out && i < *n; i++) {
+        if (!strcmp(out[i].extensionName, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) strcpy(out[i].extensionName, "hidden");
+    }
+    return r;
+}
+
 #define SWAP(call, keep, ours) if (real && !strcmp(name, call)) { keep = (decltype(keep))real; return (PFN_vkVoidFunction)ours; }
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ourDeviceProc(VkDevice d, const char* name) {
     auto real = deviceProc(d, name);
@@ -87,6 +98,7 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ourDeviceProc(VkDevice d, const 
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance i, const char* name) {
     auto real = realInstance()(i, name);
     if (i) instance = i;
+    SWAP("vkEnumerateInstanceExtensionProperties", extensions, quietExtensions)
     SWAP("vkGetPhysicalDeviceSurfaceSupportKHR", support, nowSupport)
     SWAP("vkGetPhysicalDeviceSurfaceFormatsKHR", formats, nowFormats)
     SWAP("vkGetPhysicalDeviceSurfacePresentModesKHR", modes, nowModes)

@@ -35,14 +35,7 @@ class EditorActivity : Activity() {
     }
 
     /** What a new button can press: names of keys the way Android knows them. */
-    private val keys = listOf(
-        Triple(Button.ATTACK, t("Atak", "Attack"), t("Atak / kopanie", "Attack / break")), Triple(Button.USE, t("Użyj", "Use"), t("Użyj / postaw", "Use / place")),
-        Triple(Button.PICK, t("Weź", "Pick"), t("Weź blok", "Pick block")), Triple(KeyEvent.KEYCODE_SPACE, t("Skok", "Jump"), t("Skok", "Jump")),
-        Triple(KeyEvent.KEYCODE_SHIFT_LEFT, t("Kucaj", "Sneak"), t("Kucanie", "Sneak")), Triple(KeyEvent.KEYCODE_CTRL_LEFT, t("Bieg", "Run"), t("Bieg", "Sprint")),
-        Triple(KeyEvent.KEYCODE_F, t("Zamień", "Swap"), t("Zamień rękę (F)", "Swap hands (F)")), Triple(KeyEvent.KEYCODE_TAB, "Tab", t("Lista graczy (Tab)", "Player list (Tab)")),
-        Triple(KeyEvent.KEYCODE_SHIFT_RIGHT, "SC", t("Menu SlashClient", "SlashClient menu")), Triple(KeyEvent.KEYCODE_ESCAPE, "II", t("Pauza", "Pause")),
-        Triple(KeyEvent.KEYCODE_SLASH, "/", t("Komenda (/)", "Command (/)")),
-    ) + (KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z).map { val c = ('A' + (it - KeyEvent.KEYCODE_A)).toString(); Triple(it, c, t("Klawisz $c", "Key $c")) } +
+    private val keys = Button.actions + (KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z).map { val c = ('A' + (it - KeyEvent.KEYCODE_A)).toString(); Triple(it, c, t("Klawisz $c", "Key $c")) } +
         (KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12).map { val c = "F${it - KeyEvent.KEYCODE_F1 + 1}"; Triple(it, c, t("Klawisz $c", "Key $c")) }
 
     private fun menu(x: Float, y: Float) {
@@ -63,6 +56,7 @@ class EditorActivity : Activity() {
 
     private fun change(b: Button) {
         val items = arrayOf(t("Większy", "Bigger"), t("Mniejszy", "Smaller"), if (b.toggle) t("Działa tylko, gdy trzymasz", "Works only while held") else t("Włącza się i wyłącza dotknięciem", "A tap turns it on and off"), t("Usuń", "Remove"))
+            .let { if (b.code == Button.MORE) it.copyOf(2).requireNoNulls() else it }
         AlertDialog.Builder(this).setTitle(b.label).setItems(items) { _, i ->
             when (i) {
                 0 -> b.size = (b.size + 10).coerceAtMost(120f)

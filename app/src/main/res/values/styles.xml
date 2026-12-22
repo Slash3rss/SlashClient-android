@@ -4,4 +4,11 @@
     <style name="App" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
     </style>
+    <style name="Editor" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:alertDialogTheme">@style/EditorDialog</item>
+    </style>
+    <style name="EditorDialog" parent="@android:style/ThemeOverlay.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog</item>
+        <item name="android:colorAccent">#60A5FA</item>
+    </style>
 </resources>

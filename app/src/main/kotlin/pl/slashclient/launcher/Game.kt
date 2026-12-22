@@ -18,6 +18,14 @@ class Settings(private val context: Context) {
     private fun totalMemory() = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
 
     // a phone sold with 6 GB reports a little less
+    /** The game version to play. A player from before there was a choice stays with 26.3 and their worlds. */
+    var version: String
+        get() = Install.versions(context).let { all -> prefs.getString("version", null)?.takeIf { it in all } ?: if (File(Install.shared(context), "client.jar").exists()) "26.3" else all.first() }
+        set(v) = prefs.edit().putString("version", v).apply()
+    /** Colours of the time of year, like in the launcher on a PC. */
+    var seasonal: Boolean
+        get() = prefs.getBoolean("seasonal", true)
+        set(v) = prefs.edit().putBoolean("seasonal", v).apply()
     var memory: Int
         get() = prefs.getInt("memory", if (totalMemory() <= 6L shl 30) 1536 else 2048)
         set(v) = prefs.edit().putInt("memory", v).apply()
@@ -100,11 +108,13 @@ object Game {
 
     /** What native/game.cpp takes: log file, Java home, working folder, main class, Java's options, "--", the game's arguments. */
     fun arguments(context: Context, account: Account, width: Int, height: Int, dns: File): Array<String> {
-        val dir = Install.gameDir(context)
+        val version = Settings(context).version
+        val dir = Install.gameDir(context, version)
+        val shared = Install.shared(context)
         val libs = context.applicationInfo.nativeLibraryDir
-        val launch = JSONObject(context.assets.open("launch.json").bufferedReader().readText())
+        val launch = JSONObject(context.assets.open("versions/$version/launch.json").bufferedReader().readText())
         val jars = launch.getJSONArray("classpath")
-        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:") { "$dir/${jars.getString(it)}" }
+        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:") { Install.place(shared, dir, jars.getString(it)).path }
         return arrayOf(
             log(context).path, Install.javaDir(context).path, dir.path, "pl/slashclient/boot/Main",
             "-Djava.class.path=$classpath",
@@ -132,7 +142,7 @@ object Game {
             "--width", "$width", "--height", "$height",
             "--username", account.name, "--uuid", account.uuid.replace("-", ""), "--accessToken", account.token,
             "--xuid", account.xuid, "--clientId", Accounts.CLIENT_ID,
-            "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", "$dir/assets",
+            "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", "$shared/assets",
             "--assetIndex", launch.getString("assetIndex"), "--versionType", "release",
         )
     }

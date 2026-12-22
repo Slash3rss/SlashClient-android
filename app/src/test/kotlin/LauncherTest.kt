@@ -48,7 +48,25 @@ class LauncherTest {
     fun missingFilesAreFoundBySize() {
         File(dir, "a").writeText("12345")
         val files = listOf("x 5 a http://h/a", "x 6 a http://h/a", "x 1 b http://h/b").map(::GameFile)
-        assertEquals(listOf(6L, 1L), Install.missing(dir, files).map { it.size })
+        assertEquals(listOf(6L, 1L), Install.missing(dir, dir, files).map { it.size })
+    }
+
+    @Test
+    fun versionsShareSoundsButNotWorlds() {
+        val own = File(dir, "own")
+        assertEquals(File(dir, "assets/objects/ab"), Install.place(dir, own, "assets/objects/ab"))
+        assertEquals(File(dir, "libraries/a.jar"), Install.place(dir, own, "libraries/a.jar"))
+        assertEquals(File(own, "client.jar"), Install.place(dir, own, "client.jar"))
+        assertEquals(File(own, "mods/x.jar"), Install.place(dir, own, "mods/x.jar"))
+        assertEquals(listOf("26.10", "26.4.1", "26.4", "26.3"), listOf("26.3", "26.4.1", "26.10", "26.4").sortedWith(compareByDescending(Install.versionOrder) { it }))
+    }
+
+    @Test
+    fun everyActionIsOnTheScreenOrInThePanel() {
+        val buttons = Button.defaults()
+        val reachable = (buttons + Button.rest(buttons)).map { it.code }
+        assertEquals(Button.actions.map { it.first }.toSet(), reachable.toSet() - Button.MORE)
+        assertEquals(reachable.size, reachable.toSet().size)
     }
 
     @Test

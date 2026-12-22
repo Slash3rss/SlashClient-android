@@ -1,6 +1,6 @@
 # SlashClient na Androida
 
-Launcher Minecraft Java 26.3 na telefon z Fabric i modem SlashClient: logowanie Microsoft, pobieranie gry, sterowanie
+Launcher Minecraft Java (26.4.1 i 26.3) na telefon z Fabric i modem SlashClient: logowanie Microsoft, pobieranie gry, sterowanie
 dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launcherów. Opis:
 `docs/superpowers/specs/2026-12-22-pierwsza-wersja-design.md`.
 
@@ -9,7 +9,7 @@ dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launch
 1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs`
 2. `bash tools/fetch-sources.sh`
 3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`)
-4. `node tools/assets.mjs arm64-v8a <slashclient-hud-26.3.jar>`
+4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` – wersje gry są w `VERSIONS` na górze skryptu
 5. `./gradlew testDebugUnitTest assembleDebug -Pabi=arm64-v8a`
 
 Emulator: `bash tools/emulator-layer/build.sh <numer>` (brakujące rozszerzenie Vulkana), potem `bash tools/play.sh`

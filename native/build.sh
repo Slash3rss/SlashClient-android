@@ -17,7 +17,8 @@ build sdl third_party/SDL SDL3-shared -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TES
 build openal third_party/openal-soft OpenAL -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF -DALSOFT_BACKEND_OPENSL=ON "-DCMAKE_CXX_FLAGS=-include stdlib.h" &
 build freetype third_party/freetype freetype -DBUILD_SHARED_LIBS=ON -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON &
 build spvc third_party/SPIRV-Cross spirv-cross-c-shared -DSPIRV_CROSS_SHARED=ON -DSPIRV_CROSS_STATIC=ON -DSPIRV_CROSS_CLI=OFF -DSPIRV_CROSS_ENABLE_TESTS=OFF &
-build shaderc third_party/shaderc shaderc_shared -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON &
+# the game (from 26.4 on) also calls the shader checker inside, parts of which the linker would drop as unused
+build shaderc third_party/shaderc shaderc_shared -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-u,spvSoftwareVersionString,-u,spvFuzzerOptionsCreate,-u,spvReducerOptionsCreate" &
 wait
 STRIP=$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe
 put() { cp "$(ls $B/$1 | head -1)" $OUT/$2 && $STRIP --strip-unneeded $OUT/$2; }

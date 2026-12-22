@@ -12,7 +12,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.core.content.res.ResourcesCompat
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 import org.json.JSONArray
@@ -28,6 +27,39 @@ class Button(var code: Int, var label: String, var x: Float, var y: Float, var s
         const val ATTACK = -MotionEvent.BUTTON_PRIMARY
         const val USE = -MotionEvent.BUTTON_SECONDARY
         const val PICK = -MotionEvent.BUTTON_TERTIARY
+        /** Opens the panel with everything that has no button of its own. */
+        const val MORE = KeyEvent.KEYCODE_UNKNOWN
+
+        /** Everything the game and our mod do with a key, as they are set at first: the key, a short name, what it does. */
+        val actions = listOf(
+            Triple(ATTACK, t("Atak", "Attack"), t("Atak / kopanie", "Attack / break")), Triple(USE, t("Użyj", "Use"), t("Użyj / postaw", "Use / place")),
+            Triple(PICK, t("Weź", "Pick"), t("Weź blok", "Pick block")), Triple(KeyEvent.KEYCODE_SPACE, t("Skok", "Jump"), t("Skok", "Jump")),
+            Triple(KeyEvent.KEYCODE_SHIFT_LEFT, t("Kucaj", "Sneak"), t("Kucanie", "Sneak")), Triple(KeyEvent.KEYCODE_CTRL_LEFT, t("Bieg", "Run"), t("Bieg", "Sprint")),
+            Triple(KeyEvent.KEYCODE_E, t("Plecak", "Bag"), t("Ekwipunek", "Inventory")), Triple(KeyEvent.KEYCODE_ESCAPE, "II", t("Pauza", "Pause")),
+            Triple(KeyEvent.KEYCODE_T, t("Czat", "Chat"), t("Czat", "Chat")), Triple(KeyEvent.KEYCODE_Q, t("Wyrzuć", "Drop"), t("Wyrzuć przedmiot", "Drop item")),
+            Triple(KeyEvent.KEYCODE_F, t("Zamień", "Swap"), t("Zamień rękę", "Swap hands")), Triple(KeyEvent.KEYCODE_TAB, t("Gracze", "Players"), t("Lista graczy", "Player list")),
+            Triple(KeyEvent.KEYCODE_SLASH, "/", t("Komenda", "Command")), Triple(KeyEvent.KEYCODE_F5, t("Widok", "View"), t("Zmiana widoku", "Change view")),
+            Triple(KeyEvent.KEYCODE_L, t("Postęp", "Goals"), t("Postępy", "Advancements")), Triple(KeyEvent.KEYCODE_P, t("Lista", "Social"), t("Interakcje z graczami", "Social interactions")),
+            Triple(KeyEvent.KEYCODE_G, t("Szybkie", "Quick"), t("Szybkie akcje", "Quick actions")), Triple(KeyEvent.KEYCODE_F1, t("Ukryj", "Hide"), t("Ukryj interfejs", "Hide the interface")),
+            Triple(KeyEvent.KEYCODE_F2, t("Zrzut", "Shot"), t("Zrzut ekranu", "Screenshot")), Triple(KeyEvent.KEYCODE_F3, "F3", t("Informacje F3", "F3 info")),
+            Triple(KeyEvent.KEYCODE_SHIFT_RIGHT, "SC", t("Menu SlashClient", "SlashClient menu")), Triple(KeyEvent.KEYCODE_C, "Zoom", t("Przybliżenie", "Zoom")),
+            Triple(KeyEvent.KEYCODE_ALT_LEFT, t("Rozejrzyj", "Freelook"), t("Rozglądanie (freelook)", "Freelook")), Triple(KeyEvent.KEYCODE_V, t("Kamera", "Camera"), t("Odległość kamery", "Camera distance")),
+            Triple(KeyEvent.KEYCODE_O, t("Znajomi", "Friends"), t("Znajomi i czat", "Friends and chat")), Triple(KeyEvent.KEYCODE_N, t("Emotki", "Emotes"), t("Emotki", "Emotes")),
+            Triple(KeyEvent.KEYCODE_M, t("Mapa", "Map"), t("Duża mapa", "Big map")), Triple(KeyEvent.KEYCODE_B, t("Punkty", "Points"), t("Waypointy", "Waypoints")),
+            Triple(KeyEvent.KEYCODE_H, t("Styl", "Style"), t("Styl mapy dungeonu", "Dungeon map style")), Triple(KeyEvent.KEYCODE_EQUALS, "+", t("Mapa: przybliż", "Map: zoom in")),
+            Triple(KeyEvent.KEYCODE_MINUS, "−", t("Mapa: oddal", "Map: zoom out")), Triple(KeyEvent.KEYCODE_F8, t("Klip", "Clip"), t("Zapisz klip", "Save a clip")),
+            Triple(KeyEvent.KEYCODE_F6, t("Powtórka", "Replay"), t("Powtórka", "Replay")), Triple(KeyEvent.KEYCODE_F9, t("Światło", "Light"), t("Poziom światła", "Light level")),
+            Triple(KeyEvent.KEYCODE_K, t("Blokada", "Lock"), t("Zablokuj slot paska", "Lock hotbar slot")),
+        )
+
+        /** Work only while held, so from the panel they stay on until tapped again. */
+        val lasting = setOf(KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_ALT_LEFT)
+
+        private fun more() = Button(MORE, t("Więcej", "More"), .945f, .27f, 46f)
+
+        /** What the "More" panel offers next to these buttons. */
+        fun rest(buttons: List<Button>) = actions.filter { a -> buttons.none { it.code == a.first } }
+            .map { Button(it.first, it.third, 0f, 0f, 0f, it.first in lasting) }
 
         fun defaults() = listOf(
             Button(KeyEvent.KEYCODE_SPACE, t("Skok", "Jump"), .925f, .76f, 68f),
@@ -41,6 +73,12 @@ class Button(var code: Int, var label: String, var x: Float, var y: Float, var s
             Button(KeyEvent.KEYCODE_F5, t("Widok", "View"), .765f, .10f, 46f),
             Button(KeyEvent.KEYCODE_Q, t("Wyrzuć", "Drop"), .705f, .10f, 46f),
             Button(KeyEvent.KEYCODE_SHIFT_RIGHT, "SC", .645f, .10f, 46f),
+            more(),
+            Button(KeyEvent.KEYCODE_F, t("Zamień", "Swap"), .885f, .27f, 46f),
+            Button(PICK, t("Weź", "Pick"), .825f, .27f, 46f),
+            Button(KeyEvent.KEYCODE_C, "Zoom", .765f, .27f, 46f),
+            Button(KeyEvent.KEYCODE_TAB, t("Gracze", "Players"), .705f, .27f, 46f),
+            Button(KeyEvent.KEYCODE_SLASH, "/", .645f, .27f, 46f),
         )
 
         fun load(json: String?): MutableList<Button> = try {
@@ -48,7 +86,8 @@ class Button(var code: Int, var label: String, var x: Float, var y: Float, var s
                 MutableList(a.length()) { i ->
                     a.getJSONObject(i).run { Button(getInt("code"), getString("label"), getDouble("x").toFloat(), getDouble("y").toFloat(), getDouble("size").toFloat(), getBoolean("toggle")) }
                 }
-            }
+            // a layout from before there was "More"
+            }.also { if (it.none { b -> b.code == MORE }) it.add(more()) }
         } catch (e: Exception) {
             defaults().toMutableList()
         }
@@ -126,6 +165,8 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
     private var world = false
     private var shiftClick = false
     private var rightClick = false
+    private var more = false
+    private val rest = Button.rest(buttons)
 
     /** A real keyboard or mouse is in use: the buttons step aside until the next touch. */
     var away = false
@@ -201,7 +242,8 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
             f.role = Role.NONE
         }
         walk(false, false, false, false)
-        for (b in buttons) if (b.code > 0 && (b in toggled || b in held)) key(b.code, false)
+        for (b in toggled + held) if (b.code > 0) key(b.code, false)
+        more = false
         toggled.clear()
         held.clear()
         if (shiftClick) key(KeyEvent.KEYCODE_SHIFT_LEFT, false)
@@ -234,6 +276,7 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         val f = Finger(Role.NONE, x, y)
         fingers[id] = f
         if (!world) return menuDown(f)
+        if (more) return moreDown(x, y)
         val b = buttons.lastOrNull { hit(it, x, y) }
         when {
             b != null -> {
@@ -312,8 +355,48 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         }
     }
 
+    // ---- the "More" panel
+
+    private val columns = 5
+    private fun moreCell(i: Int): RectF {
+        val w = min(150 * dp, (width - 40 * dp) / columns)
+        val h = 44 * dp
+        val rows = (rest.size + columns - 1) / columns
+        val left = width / 2f - w * columns / 2 + i % columns * w
+        val top = height / 2f - h * rows / 2 + i / columns * h
+        return RectF(left + 3 * dp, top + 3 * dp, left + w - 3 * dp, top + h - 3 * dp)
+    }
+
+    private fun moreDown(x: Float, y: Float) {
+        val b = rest.indices.firstOrNull { moreCell(it).contains(x, y) }?.let { rest[it] }
+        more = false
+        if (b != null) {
+            press(b)
+            // long enough for the game to see it as a press
+            if (!b.toggle) postDelayed({ release(b); invalidate() }, 60)
+        }
+        invalidate()
+    }
+
+    private fun drawMore(canvas: Canvas) {
+        canvas.drawColor(0xB00A0D14.toInt())
+        paint.textSize = 13 * dp
+        rest.forEachIndexed { i, b ->
+            val c = moreCell(i)
+            paint.style = Paint.Style.FILL
+            paint.color = if (b in toggled) 0xFF3B82F6.toInt() else 0xFF1B2130.toInt()
+            canvas.drawRoundRect(c, 10 * dp, 10 * dp, paint)
+            paint.color = 0xFFF3F4F6.toInt()
+            canvas.drawText(b.label, c.centerX(), c.centerY() - (paint.ascent() + paint.descent()) / 2, paint)
+        }
+    }
+
     private fun press(b: Button) {
         buzz()
+        if (b.code == Button.MORE) {
+            more = true
+            return
+        }
         if (b.toggle && b in toggled) {
             toggled.remove(b)
             set(b, false)
@@ -331,10 +414,10 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
 
     // ---- menus
 
-    private val menuKeys = listOf("⌨", t("Prawy\nklik", "Right\nclick"), "Shift")
+    private val menuKeys = listOf("Esc", "⌨", t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑")
     private fun menuKeyAt(x: Float, y: Float) = menuKeys.indices.firstOrNull { hypot(x - 20 * dp, y - menuKeyY(it)) < 24 * dp }
-    // two above and one below the middle of the edge, where phones held sideways have their front camera
-    private fun menuKeyY(i: Int) = height / 2f + (if (i < 2) i * 48 - 88 else 40) * dp
+    // three above and three below the middle of the edge, where phones held sideways have their front camera
+    private fun menuKeyY(i: Int) = height / 2f + (if (i < 3) i * 48 - 136 else i * 48 - 104) * dp
     private fun menuButton() = if (rightClick) MotionEvent.BUTTON_SECONDARY else MotionEvent.BUTTON_PRIMARY
 
     private fun menuDown(f: Finger) {
@@ -342,9 +425,13 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         if (k != null) {
             buzz()
             when (k) {
-                0 -> keyboard(true)
-                1 -> rightClick = !rightClick
-                2 -> {
+                0 -> tap(KeyEvent.KEYCODE_ESCAPE)
+                1 -> keyboard(true)
+                2 -> rightClick = !rightClick
+                // finishes a command, and brings back what was written before
+                4 -> tap(KeyEvent.KEYCODE_TAB)
+                5 -> tap(KeyEvent.KEYCODE_DPAD_UP)
+                3 -> {
                     shiftClick = !shiftClick
                     key(KeyEvent.KEYCODE_SHIFT_LEFT, shiftClick)
                 }
@@ -440,10 +527,12 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
     override fun onDraw(canvas: Canvas) {
         if (away) return
         if (!world) {
-            menuKeys.forEachIndexed { i, label -> draw(canvas, 20 * dp, menuKeyY(i), 38f, label, i == 1 && rightClick || i == 2 && shiftClick) }
+            menuKeys.forEachIndexed { i, label -> draw(canvas, 20 * dp, menuKeyY(i), 38f, label, i == 2 && rightClick || i == 3 && shiftClick) }
             return
         }
-        for (b in buttons) draw(canvas, b.x * width, b.y * height, b.size, b.label, b in held || b in toggled)
+        if (more) return drawMore(canvas)
+        // "More" is lit while something from its panel stays on
+        for (b in buttons) draw(canvas, b.x * width, b.y * height, b.size, b.label, b in held || b in toggled || b.code == Button.MORE && toggled.any { it in rest })
         fingers.values.firstOrNull { it.role == Role.WALK }?.let {
             draw(canvas, it.startX, it.startY, 110f, "", false)
             val far = hypot(it.x - it.startX, it.y - it.startY).coerceAtLeast(1f)
