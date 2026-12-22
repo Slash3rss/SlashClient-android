@@ -286,7 +286,7 @@ class BridgeLiveTest {
         // looks: what there is and what is worn, and an emote for a player on the same server
         for (path in listOf("/v1/cosmetics", "/v1/wallet", "/v1/achievements", "/v1/parties", "/v1/clans/mine", "/v1/communities/mine", "/v1/me/lan-rules", "/v1/me/position-sharing", "/v1/friends/suggestions?limit=5")) a.get(path)
         val items = a.get("/v1/cosmetics").getJSONArray("items").rows()
-        assertTrue("the game gets everything its mod can draw", items.size > ala.social.call("GET", "/v1/cosmetics").getJSONArray("items").length())
+        assertEquals("the game gets everything the launcher shows", ala.social.call("GET", "/v1/cosmetics").getJSONArray("items").length(), items.size)
         val cape = items.filter { it.getString("slot") == "cape" }.map { it.getString("id") }.first { a.raw("POST", "/v1/me", JSONObject().put("cape", it).toString()).first == 200 }
         assertEquals(cape, a.get("/v1/me").getString("cape"))
         fun link(p: Player, name: String) = UUID.nameUUIDFromBytes("OfflinePlayer:$name".toByteArray()).toString().also {

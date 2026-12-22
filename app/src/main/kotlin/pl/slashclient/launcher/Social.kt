@@ -204,7 +204,7 @@ class Social(val server: String, private val device: String, private val client:
                 c.requestMethod = method
                 c.connectTimeout = 15_000
                 c.readTimeout = if (send == null) 30_000 else 120_000
-                c.setRequestProperty("X-SlashClient", "app/$client")
+                c.setRequestProperty("X-SlashClient", who)
                 // without a browser's name the server takes us for a launcher from 0.9.0 and hides newer cosmetics
                 c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) SlashClientAndroid/$client")
                 if (auth) c.setRequestProperty("Authorization", "Bearer $token")
