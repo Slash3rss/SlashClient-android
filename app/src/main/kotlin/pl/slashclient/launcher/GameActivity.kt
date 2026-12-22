@@ -8,11 +8,13 @@ import android.net.Network
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
 import java.io.File
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -29,12 +31,35 @@ class GameActivity : SDLActivity() {
     // Android then freezes the game, and a server drops the player as after a lost connection
     private val stopWaiting = Runnable { stopService(Intent(this, GameService::class.java)) }
 
+    // time on screen, written down as it passes: Android may end this process without a word
+    private lateinit var profile: Profile
+    private var countedTo = 0L
+    private var counted = false
+    private val count = object : Runnable {
+        override fun run() {
+            countTime()
+            later.postDelayed(this, 30_000L)
+        }
+    }
+
+    private fun countTime() {
+        val now = SystemClock.elapsedRealtime()
+        try {
+            PlayTime.add(filesDir, LocalDate.now(), profile, now - countedTo, !counted)
+            counted = true
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("SlashClient", "play time", e)
+        }
+        countedTo = now
+    }
+
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) = writeDns(link)
     }
 
     override fun onCreate(state: Bundle?) {
         val settings = Settings(this)
+        profile = Profiles.current(this)
         val screen = Point().also { @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealSize(it) }
         val scale = settings.resolution / 100f
         val w = (max(screen.x, screen.y) * scale).roundToInt()
@@ -59,11 +84,15 @@ class GameActivity : SDLActivity() {
     override fun onResume() {
         super.onResume()
         later.removeCallbacks(stopWaiting)
+        countedTo = SystemClock.elapsedRealtime()
+        later.postDelayed(count, 30_000L)
         startForegroundService(Intent(this, GameService::class.java))
     }
 
     override fun onPause() {
         controls.letGo()
+        later.removeCallbacks(count)
+        countTime()
         later.postDelayed(stopWaiting, 5 * 60_000L)
         super.onPause()
     }

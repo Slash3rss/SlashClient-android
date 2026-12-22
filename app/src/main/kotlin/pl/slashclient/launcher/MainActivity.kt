@@ -98,13 +98,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
+    internal var accounts by mutableStateOf<List<Account>>(emptyList())
     internal var code by mutableStateOf<DeviceCode?>(null)
     internal var message by mutableStateOf<String?>(null)
     internal var crashed by mutableStateOf(false)
+    /** Why the last game closed, when its log says something we know. */
+    internal var cause by mutableStateOf<String?>(null)
     internal var ready by mutableStateOf(false)
     /** What is saved on the phone was read; before that, "sign in" could show to a player who is signed in. */
     internal var loaded by mutableStateOf(false)
@@ -127,9 +130,9 @@ class MainActivity : ComponentActivity() {
         SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
         chosen = Profiles.current(this)
         lifecycleScope.launch(Dispatchers.IO) {
-            val a = Accounts.load(this@MainActivity)
+            val saved = Accounts.saved(this@MainActivity)
             val r = Install.ready(this@MainActivity, profile)
-            withContext(Dispatchers.Main) { account = a; ready = r; loaded = true }
+            withContext(Dispatchers.Main) { account = saved.chosen; accounts = saved.all; ready = r; loaded = true }
         }
         lifecycleScope.launch {
             Install.state.collect {
@@ -187,7 +190,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeat(4) {
                 when (Game.lastEnd(this@MainActivity)) {
-                    Game.End.CRASH -> crashed = true
+                    Game.End.CRASH -> {
+                        cause = withContext(Dispatchers.IO) { Crash.explain(Game.readLog(this@MainActivity)) }
+                        crashed = true
+                    }
                     Game.End.SYSTEM -> message = t("Android zamknął grę w tle, żeby odzyskać pamięć.", "Android closed the game in the background to get memory back.")
                     null -> {}
                 }
@@ -218,6 +224,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 account = got ?: throw Problem(t("Kod wygasł. Spróbuj ponownie.", "The code expired. Try again."))
+                readAccounts()
             } catch (e: Problem) {
                 message = e.message
             } catch (e: IOException) {
@@ -242,9 +249,15 @@ class MainActivity : ComponentActivity() {
     internal fun play() {
         if (Game.running(this)) return startActivity(Intent(this, GameActivity::class.java))
         if (starting || !loaded) return
+        if (working) {
+            // the game would write to files that are being copied right now
+            message = t("Poczekaj chwilę, launcher jeszcze coś robi.", "Wait a moment, the launcher is still doing something.")
+            return
+        }
         if (account == null) return signIn()
         if (!ready) return askDownload()
         starting = true
+        cause = null
         lifecycleScope.launch {
             try {
                 account = withContext(Dispatchers.IO) { Accounts.fresh(this@MainActivity) }
@@ -281,7 +294,7 @@ class MainActivity : ComponentActivity() {
 
     internal fun shareLog() {
         lifecycleScope.launch {
-            val text = withContext(Dispatchers.IO) { Game.log(this@MainActivity).let { if (it.exists()) Game.clean(it.readText()).takeLast(120_000) else "" } }
+            val text = withContext(Dispatchers.IO) { Game.readLog(this@MainActivity).takeLast(120_000) }
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
         }
     }
@@ -337,7 +350,7 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun back() {
-        screen = if (screen == Screen.LICENCES) Screen.SETTINGS else Screen.HOME
+        screen = if (screen in setOf(Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE)) Screen.SETTINGS else Screen.HOME
     }
 
     @Composable
@@ -350,6 +363,10 @@ class MainActivity : ComponentActivity() {
         Screen.SKIN -> SkinPage()
         Screen.GALLERY -> GalleryPage()
         Screen.LICENCES -> Licences()
+        Screen.ACCOUNTS -> AccountsPage()
+        Screen.STATS -> StatsPage()
+        Screen.CONSOLE -> ConsolePage()
+        Screen.STORAGE -> StoragePage()
     }
 
     @Composable
@@ -369,6 +386,7 @@ class MainActivity : ComponentActivity() {
         Triple(Icon.WORLDS, t("Światy", "Worlds")) { screen = Screen.WORLDS },
         Triple(Icon.GALLERY, t("Galeria", "Gallery")) { screen = Screen.GALLERY },
         Triple(Icon.SKIN, "Skin") { screen = Screen.SKIN },
+        Triple(Icon.STATS, t("Statystyki", "Statistics")) { screen = Screen.STATS },
         Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
         Triple(Icon.FRIENDS, t("Znajomi", "Friends")) { open("https://slashclient.pl/app/") },
         Triple(Icon.SETTINGS, t("Ustawienia", "Settings")) { screen = Screen.SETTINGS },
@@ -380,8 +398,9 @@ class MainActivity : ComponentActivity() {
         Screen.WORLDS -> icon == Icon.WORLDS
         Screen.SKIN -> icon == Icon.SKIN
         Screen.GALLERY -> icon == Icon.GALLERY
-        Screen.SETTINGS, Screen.LICENCES -> icon == Icon.SETTINGS
-        Screen.HOME -> false
+        Screen.STATS -> icon == Icon.STATS
+        Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> icon == Icon.SETTINGS
+        Screen.HOME, Screen.ACCOUNTS -> false
     }
 
     /** Under each other in the side bar, two in a row on a phone held upright. */
@@ -432,7 +451,7 @@ class MainActivity : ComponentActivity() {
         }
         if (crashed) {
             Dialog(
-                t("Gra się zamknęła", "The game closed"), t("Coś poszło nie tak. Log pomoże nam to naprawić, nie ma w nim danych logowania.", "Something went wrong. The log helps us fix it and holds no sign-in data.") +
+                t("Gra się zamknęła", "The game closed"), cause ?: t("Coś poszło nie tak. Log pomoże nam to naprawić, nie ma w nim danych logowania.", "Something went wrong. The log helps us fix it and holds no sign-in data.") +
                     if (Mods.list(profile).any { it.on }) t(" Jeśli stało się to po dodaniu moda, wyłącz go w zakładce Mody.", " If it began after adding a mod, turn it off under Mods.") else "",
                 t("Udostępnij log", "Share the log"), { crashed = false; shareLog() }, t("Zamknij", "Close"), { crashed = false },
             )
@@ -479,7 +498,7 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                 if (!wide) Column(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 14.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) { Brand(84.dp, 26.sp) }
                 Row(Modifier.padding(top = if (wide) 24.dp else 6.dp, bottom = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.grass), null, Modifier.size(52.dp))
+                    ProfileIcon(profile, Modifier.size(52.dp))
                     Column {
                         Title(profile.name, 28.sp)
                         if (profile.name != "Minecraft $version") Text("Minecraft $version", color = Muted, fontWeight = FontWeight.Bold)
@@ -510,7 +529,8 @@ class MainActivity : ComponentActivity() {
             Pick(t("Profil", "Profile"), profile.name, m, profiles.map { p -> p.name to { choose(p) } } + (t("Nowy profil…", "New profile…") to { screen = Screen.PROFILES }))
             Pick(
                 t("Konto", "Account"), account?.name ?: t("Brak konta", "No account"), m,
-                listOf(if (account == null) t("Zaloguj się", "Sign in") to { signIn() } else t("Wyloguj się", "Sign out") to { signOut() }),
+                accounts.map { a -> a.name to { chooseAccount(a) } } + (t("Dodaj konto…", "Add an account…") to { signIn() }) +
+                    if (accounts.isEmpty()) emptyList() else listOf(t("Konta Microsoft…", "Microsoft accounts…") to { screen = Screen.ACCOUNTS }),
             )
         }
         val play = @Composable { m: Modifier ->
@@ -550,10 +570,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    internal fun signOut() {
-        Accounts.signOut(this)
-        account = null
-        screen = Screen.HOME
+    internal fun readAccounts() {
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) { Accounts.saved(this@MainActivity) }
+            accounts = saved.all
+            account = saved.chosen
+        }
+    }
+
+    /** Not while the game starts, which would then start on the other account. */
+    internal fun chooseAccount(a: Account) {
+        if (!starting) work(null, always = true, after = ::readAccounts) { Accounts.choose(this, a.uuid) }
+    }
+
+    internal fun removeAccount(a: Account) {
+        if (!starting) work(null, always = true, after = ::readAccounts) { Accounts.remove(this, a.uuid) }
     }
 
     @Composable
@@ -620,9 +651,10 @@ class MainActivity : ComponentActivity() {
             Heading(Icon.PALETTE, t("Wygląd", "Look"))
             Toggle(t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), seasonal) { seasonal = it; s.seasonal = it; dress() }
         }
-        Item(Icon.SHARE, t("Udostępnij log gry", "Share the game's log"), t("Gdy coś nie działa. Bez danych logowania.", "When something does not work. Without sign-in data.")) { shareLog() }
+        Item(Icon.USER, t("Konta Microsoft", "Microsoft accounts"), accounts.joinToString { it.name }.ifEmpty { t("Brak konta", "No account") }) { screen = Screen.ACCOUNTS }
+        Item(Icon.CONSOLE, t("Konsola", "Console"), t("Log ostatniej gry: szukaj w nim albo go udostępnij", "The last game's log: search it or share it")) { screen = Screen.CONSOLE }
+        Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }
         Item(Icon.LICENCES, t("Licencje", "Licences"), t("Otwarte oprogramowanie, z którego korzystamy", "Open source software we use")) { screen = Screen.LICENCES }
-        if (account != null) Item(Icon.SIGN_OUT, t("Wyloguj się", "Sign out"), t("Światy i ustawienia zostają na telefonie", "Worlds and settings stay on the phone")) { signOut() }
     }
 
     @Composable

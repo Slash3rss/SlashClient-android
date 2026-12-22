@@ -119,7 +119,7 @@ object Game {
             "-Djava.class.path=$classpath",
             "-Dslash.main=" + launch.getString("mainClass"),
             "-Dslash.dns=$dns",
-            "-Xmx${Settings(context).memory}M",
+            "-Xmx${profile.memory.takeIf { it > 0 } ?: Settings(context).memory}M",
             "-XX:StackShadowPages=32",
             "--enable-native-access=ALL-UNNAMED",
             "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
@@ -146,6 +146,10 @@ object Game {
         )
     }
 
+    /** The Fabric that comes with a version of the game. */
+    fun loader(context: Context, version: String) =
+        Regex("/fabric-loader/([^/]+)/").find(context.assets.open("versions/$version/launch.json").bufferedReader().use { it.readText() })!!.groupValues[1]
+
     enum class End { CRASH, SYSTEM }
 
     /** How the last game ended, when the player should hear about it; each end is told once. */
@@ -163,6 +167,9 @@ object Game {
             else -> null
         }
     }
+
+    /** The last game's log, fit to be shown and shared. */
+    fun readLog(context: Context) = log(context).let { if (it.exists()) clean(it.readText()) else "" }
 
     /** Session tokens must not leave the phone with a shared log. */
     fun clean(log: String) = log.replace(Regex("eyJ[\\w-]+\\.[\\w.-]+"), "[token]").replace(Regex("(?i)(accessToken[\"'=:, ]+)[^\\s,\"']+"), "$1[token]")

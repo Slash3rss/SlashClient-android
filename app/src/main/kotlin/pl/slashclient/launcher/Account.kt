@@ -27,6 +27,35 @@ class Problem(message: String) : IOException(message)
 
 data class Account(val name: String, val uuid: String, val xuid: String, val token: String, val refresh: String, val expiresAt: Long)
 
+/** Everyone signed in on this phone, and which of them plays. */
+class Saved(val all: List<Account>, private val current: String?) {
+    val chosen get() = all.firstOrNull { it.uuid == current } ?: all.firstOrNull()
+
+    /** The same account signed in again takes the place of its old session. */
+    fun with(a: Account) = Saved(if (all.any { it.uuid == a.uuid }) all.map { if (it.uuid == a.uuid) a else it } else all + a, current)
+    fun without(uuid: String) = Saved(all.filter { it.uuid != uuid }, current)
+    fun choose(uuid: String) = Saved(all, uuid)
+
+    fun json() = JSONObject().put("current", current ?: "").put(
+        "accounts",
+        JSONArray(all.map { JSONObject().put("name", it.name).put("uuid", it.uuid).put("xuid", it.xuid).put("token", it.token).put("refresh", it.refresh).put("expiresAt", it.expiresAt) }),
+    ).toString()
+
+    companion object {
+        fun read(json: String): Saved {
+            val j = JSONObject(json)
+            // before there could be several, the file held just the one account: its player stays signed in
+            val list = j.optJSONArray("accounts") ?: JSONArray().put(j)
+            return Saved(
+                (0 until list.length()).map { list.getJSONObject(it) }.map {
+                    Account(it.getString("name"), it.getString("uuid"), it.getString("xuid"), it.getString("token"), it.getString("refresh"), it.getLong("expiresAt"))
+                },
+                j.optString("current").ifEmpty { null },
+            )
+        }
+    }
+}
+
 class DeviceCode(val device: String, val user: String, val page: String, val interval: Int, val until: Long)
 
 /** Microsoft sign-in, the same way and with the same app id as the PC launcher (src/main/auth.ts). */
@@ -52,7 +81,7 @@ object Accounts {
             "$MS/token",
             mapOf("grant_type" to "urn:ietf:params:oauth:grant-type:device_code", "client_id" to CLIENT_ID, "device_code" to code.device),
         )
-        if (status == 200) return minecraft(body).also { save(context, it) }
+        if (status == 200) return minecraft(body).also { a -> change(context) { it.with(a).choose(a.uuid) } }
         when (body.optString("error")) {
             "authorization_pending", "slow_down" -> return null
             "expired_token" -> throw Problem(t("Kod wygasł. Spróbuj ponownie.", "The code expired. Try again."))
@@ -60,7 +89,7 @@ object Accounts {
         }
     }
 
-    /** The account with a session good for some hours of play; without a connection, the old one: own worlds still work. */
+    /** The chosen account with a session good for some hours of play; without a connection, the old one: own worlds still work. */
     fun fresh(context: Context): Account? {
         val old = load(context) ?: return null
         if (old.refresh.isEmpty() || old.expiresAt - System.currentTimeMillis() > 12 * 3600_000L) return old
@@ -69,10 +98,11 @@ object Accounts {
         } catch (e: IOException) {
             return old
         }
-        if (status in 400..499) throw Problem(t("Sesja Microsoft wygasła. Wyloguj się i zaloguj ponownie.", "Your Microsoft session expired. Sign out and sign in again."))
+        if (status in 400..499) throw Problem(t("Sesja konta ${old.name} wygasła. Wybierz „Dodaj konto” i zaloguj się na nie jeszcze raz.", "The session of ${old.name} expired. Choose “Add an account” and sign in to it again."))
         if (status != 200) return old
         return try {
-            minecraft(body).also { save(context, it) }
+            // not one the player removed in the meantime
+            minecraft(body).also { a -> change(context) { if (it.all.any { b -> b.uuid == a.uuid }) it.with(a) else it } }
         } catch (e: Problem) {
             throw e
         } catch (e: IOException) {
@@ -148,30 +178,40 @@ object Accounts {
         }
     }
 
-    private fun save(context: Context, a: Account) {
-        val json = JSONObject().put("name", a.name).put("uuid", a.uuid).put("xuid", a.xuid).put("token", a.token).put("refresh", a.refresh).put("expiresAt", a.expiresAt)
+    @Synchronized
+    private fun change(context: Context, how: (Saved) -> Saved) {
+        val now = how(read(context))
+        if (now.all.isEmpty()) {
+            file(context).delete()
+            return
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val part = File(context.filesDir, "account.part")
-        part.writeBytes(cipher.iv + cipher.doFinal(json.toString().toByteArray()))
+        part.writeBytes(cipher.iv + cipher.doFinal(now.json().toByteArray()))
         part.replace(file(context))
     }
 
-    fun load(context: Context): Account? {
-        // the emulator has nobody to sign in: a debug build plays offline when tests leave this file
-        if (BuildConfig.DEBUG && File(context.filesDir, "test-offline").exists()) return Account("Proba", "00000000-0000-4000-8000-000000000001", "0", "0", "", 0)
-        return try {
-            val bytes = file(context).readBytes()
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12)) }
-            val j = JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12)))
-            Account(j.getString("name"), j.getString("uuid"), j.getString("xuid"), j.getString("token"), j.getString("refresh"), j.getLong("expiresAt"))
-        } catch (e: Exception) {
-            null // nobody signed in, or saved with a key the phone no longer has: sign in again
-        }
+    private fun read(context: Context): Saved = try {
+        val bytes = file(context).readBytes()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12)) }
+        Saved.read(String(cipher.doFinal(bytes, 12, bytes.size - 12)))
+    } catch (e: Exception) {
+        Saved(emptyList(), null) // nobody signed in, or saved with a key the phone no longer has: sign in again
     }
 
-    fun signOut(context: Context) {
-        file(context).delete()
+    /** Everyone signed in, and the one who plays. */
+    fun saved(context: Context): Saved {
+        // the emulator has nobody to sign in: a debug build plays offline when tests leave this file
+        if (BuildConfig.DEBUG && File(context.filesDir, "test-offline").exists()) return Saved(listOf(Account("Proba", "00000000-0000-4000-8000-000000000001", "0", "0", "", 0)), null)
+        return read(context)
     }
+
+    fun load(context: Context) = saved(context).chosen
+
+    fun choose(context: Context, uuid: String) = change(context) { it.choose(uuid) }
+
+    /** Only from this phone: nothing changes at Microsoft. */
+    fun remove(context: Context, uuid: String) = change(context) { it.without(uuid) }
 
     // ---- requests
 

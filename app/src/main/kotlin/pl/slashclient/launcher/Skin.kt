@@ -64,22 +64,62 @@ class Skin(val png: ByteArray, val slim: Boolean) {
     }
 }
 
+/** A cape the account owns. Without a picture it can still be put on. */
+class Cape(val id: String, val name: String, val worn: Boolean, val picture: Bitmap?)
+
+/** A skin kept on the phone under the player's own name for it. */
+class Kept(val file: File, val skin: Skin, val name: String)
+
 object Skins {
-    private const val API = "https://api.minecraftservices.com/minecraft/profile/skins"
+    private const val API = "https://api.minecraftservices.com/minecraft/profile"
 
     /** The skin others see now, or null when the account has only a default one. */
     fun current(account: Account): Skin? {
-        val body = request("https://sessionserver.mojang.com/session/minecraft/profile/${account.uuid.replace("-", "")}").second
+        val body = fetch("https://sessionserver.mojang.com/session/minecraft/profile/${account.uuid.replace("-", "")}")
         if (body.isEmpty()) return null
         val props = JSONObject(String(body)).getJSONArray("properties")
         val value = (0 until props.length()).map { props.getJSONObject(it) }.first { it.getString("name") == "textures" }.getString("value")
         val skin = JSONObject(String(Base64.decode(value, Base64.DEFAULT))).getJSONObject("textures").optJSONObject("SKIN") ?: return null
-        val url = skin.getString("url").replace("http://", "https://")
-        if (!url.startsWith("https://textures.minecraft.net/")) return null
-        return Skin(request(url).second, skin.optJSONObject("metadata")?.optString("model") == "slim")
+        val url = texture(skin) ?: return null
+        return Skin(fetch(url), skin.optJSONObject("metadata")?.optString("model") == "slim")
     }
 
-    fun upload(context: Context, account: Account, skin: Skin) {
+    private fun texture(j: JSONObject) = j.getString("url").replace("http://", "https://").takeIf { it.startsWith("https://textures.minecraft.net/") }
+
+    /** Every cape the account owns. */
+    fun capes(account: Account): List<Cape> {
+        val (status, body) = request(API, account.token)
+        check(status, "")
+        val list = JSONObject(String(body)).optJSONArray("capes") ?: return emptyList()
+        return (0 until list.length()).map { list.getJSONObject(it) }.map { c ->
+            val picture = try {
+                texture(c)?.let { url -> fetch(url).let { BitmapFactory.decodeByteArray(it, 0, it.size, BitmapFactory.Options().apply { inScaled = false }) } }?.takeIf { it.width == 64 && it.height == 32 }
+            } catch (e: IOException) {
+                null
+            }
+            Cape(c.getString("id"), c.optString("alias"), c.optString("state") == "ACTIVE", picture)
+        }
+    }
+
+    /** Puts a cape on, or with null takes it off. The cape stays the account's either way. */
+    fun wear(account: Account, cape: String?) {
+        val url = "$API/capes/active"
+        val (status, _) = if (cape == null) request(url, account.token, method = "DELETE")
+        else request(url, account.token, "application/json", JSONObject().put("capeId", cape).toString().toByteArray(), "PUT")
+        check(status, t("Minecraft nie przyjął tej peleryny.", "Minecraft did not accept this cape."))
+    }
+
+    private fun check(status: Int, refused: String) {
+        when (status) {
+            200, 204 -> {}
+            400 -> throw Problem(refused)
+            401, 403 -> throw Problem(t("Sesja wygasła. Wybierz „Dodaj konto” i zaloguj się jeszcze raz.", "The session expired. Choose “Add an account” and sign in again."))
+            429 -> throw Problem(t("Za dużo zmian naraz. Spróbuj za minutę.", "Too many changes at once. Try again in a minute."))
+            else -> throw IOException("Minecraft $status")
+        }
+    }
+
+    fun upload(context: Context, account: Account, skin: Skin, name: String?) {
         if (skin.png.size > Skin.MAX) throw Problem(t("Plik skina jest za duży (najwyżej 24 KB).", "The skin file is too big (24 KB at most)."))
         // the skin worn so far stays on the phone, to go back to
         try {
@@ -90,44 +130,66 @@ object Skins {
         val line = "slash${System.nanoTime()}"
         val head = "--$line\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n${if (skin.slim) "slim" else "classic"}\r\n" +
             "--$line\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n"
-        val (status, _) = request(API, account.token, "multipart/form-data; boundary=$line", head.toByteArray() + skin.png + "\r\n--$line--\r\n".toByteArray())
-        when (status) {
-            200, 204 -> keep(context, skin)
-            400 -> throw Problem(t("Minecraft nie przyjął tego skina.", "Minecraft did not accept this skin."))
-            401, 403 -> throw Problem(t("Sesja wygasła. Wyloguj się i zaloguj ponownie.", "The session expired. Sign out and sign in again."))
-            429 -> throw Problem(t("Za dużo zmian naraz. Spróbuj za minutę.", "Too many changes at once. Try again in a minute."))
-            else -> throw IOException("skin $status")
-        }
+        val (status, _) = request("$API/skins", account.token, "multipart/form-data; boundary=$line", head.toByteArray() + skin.png + "\r\n--$line--\r\n".toByteArray())
+        check(status, t("Minecraft nie przyjął tego skina.", "Minecraft did not accept this skin."))
+        keep(context, skin, name)
     }
 
     private fun dir(context: Context) = File(context.filesDir, "skins")
 
-    private fun keep(context: Context, s: Skin) {
+    private fun names(context: Context) = try {
+        JSONObject(File(dir(context), "names.json").readText())
+    } catch (e: IOException) {
+        JSONObject()
+    } catch (e: org.json.JSONException) {
+        JSONObject()
+    }
+
+    fun rename(context: Context, file: File, name: String) {
+        val part = File(dir(context), "names.json.part")
+        part.writeText(names(context).put(file.name, name.trim()).toString())
+        part.replace(File(dir(context), "names.json"))
+    }
+
+    /** From the phone only: an account that wears it still does. */
+    fun forget(context: Context, k: Kept) {
+        k.file.delete()
+        rename(context, k.file, "")
+    }
+
+    private fun keep(context: Context, s: Skin, name: String? = null) {
         val to = File(dir(context).apply { mkdirs() }, s.hash + if (s.slim) "-slim.png" else ".png")
         val part = File(to.path + ".part")
         part.writeBytes(s.png)
         part.replace(to)
+        // a name the player gave it stays when the same skin is worn again
+        if (name != null && names(context).optString(to.name).isEmpty()) rename(context, to, name)
     }
 
     /** Skins worn before, the newest first. */
-    fun kept(context: Context): List<Skin> = dir(context).listFiles { f -> f.name.endsWith(".png") }.orEmpty().sortedByDescending { it.lastModified() }
-        .mapNotNull { f -> try { Skin(f.readBytes(), f.name.endsWith("-slim.png")) } catch (e: Problem) { null } }
+    fun kept(context: Context): List<Kept> = names(context).let { names -> dir(context).listFiles { f -> f.name.endsWith(".png") }.orEmpty().sortedByDescending { it.lastModified() }
+        .mapNotNull { f -> try { Kept(f, Skin(f.readBytes(), f.name.endsWith("-slim.png")), names.optString(f.name).ifEmpty { "Skin" }) } catch (e: Problem) { null } } }
 
-    private fun request(url: String, token: String? = null, type: String? = null, body: ByteArray? = null): Pair<Int, ByteArray> {
+    /** Empty when there is nothing under the address. */
+    private fun fetch(url: String): ByteArray {
+        val (status, body) = request(url)
+        if (status != 200 && status != 204 && status != 404) throw IOException("skin $status")
+        return body
+    }
+
+    private fun request(url: String, token: String? = null, type: String? = null, body: ByteArray? = null, method: String = if (body == null) "GET" else "POST"): Pair<Int, ByteArray> {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
             c.readTimeout = 20_000
+            c.requestMethod = method
             if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", type)
                 c.outputStream.use { it.write(body) }
-                return c.responseCode to ByteArray(0)
             }
-            if (c.responseCode == 204 || c.responseCode == 404) return c.responseCode to ByteArray(0)
-            if (c.responseCode != 200) throw IOException("skin ${c.responseCode}")
-            return 200 to c.inputStream.use { it.readBytes() }
+            return c.responseCode to if (c.responseCode == 200) c.inputStream.use { it.readBytes() } else ByteArray(0)
         } finally {
             c.disconnect()
         }
@@ -146,17 +208,20 @@ private fun body(slim: Boolean): List<Box> {
     )
 }
 
-/** The player in the skin, turned with a finger. Seen without perspective, each side of a box is a plain slanted picture. */
+/** Hangs on the back with its picture's front outwards, so it is drawn as a box turned around. */
+private val CAPE = Box(-5f, 8f, 2.3f, 10, 16, 1, 0, 0, 0, 0, 0f)
+
+/** The player in the skin, turned with a finger; `back` shows them from behind first. Seen without perspective, each side of a box is a plain slanted picture. */
 @Composable
-fun SkinView(skin: Skin, modifier: Modifier, turning: Boolean = true) {
-    var yaw by remember { mutableFloatStateOf(.5f) }
+fun SkinView(skin: Skin, modifier: Modifier, turning: Boolean = true, cape: Bitmap? = null, back: Boolean = false) {
+    var yaw by remember(back) { mutableFloatStateOf(if (back) 2.6f else .5f) }
     val paint = remember { Paint().apply { isFilterBitmap = false } }
-    Canvas(if (turning) modifier.pointerInput(Unit) { detectHorizontalDragGestures { _, dx -> yaw += dx / (90 * density) } } else modifier) {
+    Canvas(if (turning) modifier.pointerInput(back) { detectHorizontalDragGestures { _, dx -> yaw += dx / (90 * density) } } else modifier) {
         val scale = min(size.height / 36, size.width / 20)
         val pitch = .22f
         val turn = yaw
         // to the screen: across, down, and how near
-        fun place(x: Float, y: Float, z: Float): FloatArray {
+        fun spot(x: Float, y: Float, z: Float): FloatArray {
             val nx = x * cos(turn) + z * sin(turn)
             val nz = z * cos(turn) - x * sin(turn)
             val ny = (y - 16) * cos(pitch) + nz * sin(pitch)
@@ -164,7 +229,13 @@ fun SkinView(skin: Skin, modifier: Modifier, turning: Boolean = true) {
         }
         drawIntoCanvas { c ->
             val canvas = c.nativeCanvas
-            for (b in body(skin.slim).sortedBy { place(it.x + it.w / 2f, it.y + it.h / 2f, it.z + it.d / 2f)[2] }) for (outer in listOf(false, true)) {
+            val parts = body(skin.slim)
+            val limbs = parts.drop(1).sortedBy { spot(it.x + it.w / 2f, it.y + it.h / 2f, it.z + it.d / 2f)[2] }
+            // the cape is behind everything, or seen from the back in front of it; the head, seen a little from above, always covers what is under it
+            val worn = if (cape == null) emptyList() else listOf(CAPE)
+            for (b in (if (cos(turn) >= 0) worn + limbs else limbs + worn) + parts[0]) for (outer in if (b === CAPE) listOf(false) else listOf(false, true)) {
+                val picture = if (b === CAPE) cape!! else skin.picture
+                fun place(x: Float, y: Float, z: Float) = if (b === CAPE) spot(-x, y, -z) else spot(x, y, z)
                 val o = if (outer) b.off else 0f
                 val u = if (outer) b.outerU else b.u
                 val v = if (outer) b.outerV else b.v
@@ -176,7 +247,7 @@ fun SkinView(skin: Skin, modifier: Modifier, turning: Boolean = true) {
                     val m = Matrix().apply { setPolyToPoly(floatArrayOf(0f, 0f, w.toFloat(), 0f, 0f, h.toFloat()), 0, floatArrayOf(a[0], a[1], r[0], r[1], l[0], l[1]), 0, 3) }
                     canvas.save()
                     canvas.concat(m)
-                    canvas.drawBitmap(skin.picture, Rect(px, py, px + w, py + h), RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
+                    canvas.drawBitmap(picture, Rect(px, py, px + w, py + h), RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
                     canvas.restore()
                 }
                 side(u + b.d, v, b.w, b.d, place(x0, y0, z0), place(x1, y0, z0), place(x0, y0, z1))

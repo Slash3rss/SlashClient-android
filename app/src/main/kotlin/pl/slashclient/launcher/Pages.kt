@@ -1,6 +1,8 @@
 package pl.slashclient.launcher
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -39,18 +42,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import java.io.InputStream
 import java.net.URL
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -83,6 +94,51 @@ internal fun Remote(url: String, modifier: Modifier) {
 
 // ---- profiles
 
+private val blocks = listOf(
+    "grass" to R.drawable.grass, "dirt" to R.drawable.block_dirt, "stone" to R.drawable.block_stone, "sand" to R.drawable.block_sand, "planks" to R.drawable.block_planks, "log" to R.drawable.block_log,
+    "diamond-ore" to R.drawable.block_diamond_ore, "obsidian" to R.drawable.block_obsidian, "netherrack" to R.drawable.block_netherrack,
+)
+
+/** The profile's block or its own picture. */
+@Composable
+internal fun ProfileIcon(p: Profile, modifier: Modifier) {
+    val file = p.picture
+    val own = remember(p.icon, file.path, file.lastModified()) { if (p.icon == "custom") BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null }
+    if (own != null) Image(own, null, modifier.clip(RoundedCornerShape(10.dp)))
+    else Image(painterResource(blocks.firstOrNull { "block:${it.first}" == p.icon }?.second ?: R.drawable.grass), null, modifier)
+}
+
+/** Round labels in a row that can be moved sideways, one of them lit. */
+@Composable
+internal fun <T> MainActivity.Chips(options: List<Pair<T, String>>, chosen: T, pick: (T) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+    for ((value, label) in options) Text(
+        label, color = if (value == chosen) Ink else Muted, fontWeight = FontWeight.Bold,
+        modifier = Modifier.glass(24.dp, if (value == chosen) look.accent.copy(alpha = .25f) else Glass, if (value == chosen) look.accent.copy(alpha = .6f) else GlassEdge)
+            .clickable(role = Role.RadioButton) { pick(value) }.padding(horizontal = 16.dp, vertical = 12.dp),
+    )
+}
+
+/** The name of a file the player picked. */
+internal fun MainActivity.nameOf(uri: Uri) = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+
+/** A picked picture as the profile's icon: its middle, small, like on a PC. */
+private fun MainActivity.saveIcon(p: Profile, uri: Uri) {
+    fun <T> read(how: (InputStream) -> T) = contentResolver.openInputStream(uri)!!.use(how)
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    read { BitmapFactory.decodeStream(it, null, size) }
+    val side = min(size.outWidth, size.outHeight)
+    // a photo from the camera would not fit in memory whole
+    val b = (if (side > 0) read { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = max(1, side / 256) }) } else null)
+        ?: throw Problem(t("Nie udało się odczytać obrazka.", "The picture could not be read."))
+    val s = min(b.width, b.height)
+    val small = Bitmap.createScaledBitmap(Bitmap.createBitmap(b, (b.width - s) / 2, (b.height - s) / 2, s, s), 128, 128, true)
+    val to = File(p.dir, ".slashclient/icon.png")
+    to.parentFile!!.mkdirs()
+    val part = File(to.path + ".part")
+    part.outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    part.replace(to)
+}
+
 @Composable
 internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     var round by remember { mutableIntStateOf(0) }
@@ -90,17 +146,33 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     val all = remember(round, chosen) { Profiles.all(filesDir, versions) }
     var name by remember { mutableStateOf("") }
     var version by remember { mutableStateOf(versions.first()) }
-    var renamed by remember { mutableStateOf<Profile?>(null) }
-    var newName by remember { mutableStateOf("") }
+    var opened by remember { mutableStateOf<File?>(null) }
     var erase by remember { mutableStateOf<Profile?>(null) }
+    var pack by remember { mutableStateOf<ProfilePack.Pack?>(null) }
+    var progress by remember { mutableStateOf("") }
+    fun change(p: Profile) {
+        Profiles.save(p)
+        if (p.dir == profile.dir) chosen = p
+        round++
+    }
+    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work(null) {
+            val file = File(cacheDir, "profile.mrpack")
+            contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
+            pack = ProfilePack.open(file, versions)
+        }
+    }
     Text(t("Każdy profil ma osobne światy, mody i ustawienia.", "Every profile has its own worlds, mods and settings."), color = Muted, fontSize = 13.sp)
     for (p in all.filter { !it.deleted }) Card {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(role = Role.RadioButton) { choose(p) }) {
-                Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (p == profile) look.light else Ink)
-                Text(if (p == profile) t("Minecraft ${p.version} · wybrany", "Minecraft ${p.version} · chosen") else "Minecraft ${p.version}", color = Muted, fontSize = 13.sp)
+            Row(Modifier.weight(1f).clickable(role = Role.RadioButton) { choose(p) }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                ProfileIcon(p, Modifier.size(40.dp))
+                Column {
+                    Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (p == profile) look.light else Ink)
+                    Text(if (p == profile) t("Minecraft ${p.version} · wybrany", "Minecraft ${p.version} · chosen") else "Minecraft ${p.version}", color = Muted, fontSize = 13.sp)
+                }
             }
-            Tool(Icon.EDIT, t("Zmień nazwę: ${p.name}", "Rename: ${p.name}")) { newName = p.name; renamed = p }
+            Tool(Icon.EDIT, t("Zmień: ${p.name}", "Change: ${p.name}")) { opened = if (opened == p.dir) null else p.dir }
             Tool(Icon.DELETE, t("Usuń: ${p.name}", "Delete: ${p.name}")) {
                 if (!busy()) {
                     Profiles.delete(p)
@@ -110,26 +182,12 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
                 }
             }
         }
-        if (renamed == p) {
-            Field(newName, t("Nazwa", "Name")) { newName = it.take(40) }
-            Primary(t("Zapisz", "Save"), Modifier.fillMaxWidth()) {
-                val now = Profiles.rename(p, newName)
-                if (p == profile) chosen = now
-                renamed = null
-                round++
-            }
-        }
+        if (opened == p.dir) ProfileEditor(p, versions, ::change) { round++ }
     }
     Card {
         Heading(Icon.ADD, t("Nowy profil", "New profile"))
         Field(name, t("Nazwa", "Name")) { name = it.take(40) }
-        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            for (v in versions) Text(
-                v, color = if (v == version) Ink else Muted, fontWeight = FontWeight.Bold,
-                modifier = Modifier.glass(24.dp, if (v == version) look.accent.copy(alpha = .25f) else Glass, if (v == version) look.accent.copy(alpha = .6f) else GlassEdge)
-                    .clickable(role = Role.RadioButton) { version = v }.padding(horizontal = 16.dp, vertical = 12.dp),
-            )
-        }
+        Chips(versions.map { it to it }, version) { version = it }
         Primary(t("Utwórz", "Create"), Modifier.fillMaxWidth()) {
             if (!busy()) {
                 choose(Profiles.create(filesDir, name, version))
@@ -137,6 +195,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
             }
         }
     }
+    Item(Icon.IMPORT, t("Wczytaj profil z pliku", "Add a profile from a file"), if (working) progress.ifEmpty { t("Chwila…", "One moment…") } else t("Plik .mrpack z telefonu albo z launchera na komputerze", "An .mrpack file from a phone or from the launcher on a PC")) { progress = ""; load.launch(arrayOf("*/*")) }
     val gone = all.filter { it.deleted }
     if (gone.isNotEmpty()) Card {
         Heading(Icon.DELETE, t("Usunięte", "Removed"))
@@ -152,6 +211,64 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
             t("Usuń na zawsze", "Erase"), { erase = null; work(null, after = { round++ }) { Profiles.erase(filesDir, p) } }, t("Anuluj", "Cancel"), { erase = null },
         )
     }
+    pack?.let { k ->
+        Dialog(
+            t("Dodać profil „${k.name}”?", "Add the profile “${k.name}”?"),
+            t("Minecraft ${k.version}, mody: ${k.mods}, światy: ${k.worlds}. Powstanie nowy profil, Twoje zostaną bez zmian. Mody to programy, więc dodawaj tylko pliki od osób, którym ufasz.", "Minecraft ${k.version}, mods: ${k.mods}, worlds: ${k.worlds}. This makes a new profile and leaves yours as they are. Mods are programs, so add only files from people you trust.") +
+                if (k.byHand.isEmpty()) "" else t("\n\nTe mody trzeba pobrać samemu z CurseForge: ", "\n\nThese mods have to be downloaded by hand from CurseForge: ") + k.byHand.joinToString() + ".",
+            t("Dodaj", "Add"),
+            {
+                pack = null
+                work(t("Profil „${k.name}” dodany.", "The profile “${k.name}” was added."), after = { round++ }) {
+                    try {
+                        ProfilePack.import(filesDir, k, all.map { it.name }) { n, of -> progress = t("Pobieranie: ${n + 1} z $of", "Downloading: ${n + 1} of $of") }
+                    } finally {
+                        k.file.delete()
+                    }
+                }
+            },
+            t("Anuluj", "Cancel"), { pack = null; k.file.delete() },
+        )
+    }
+}
+
+/** What can be changed in a profile, and its copies. */
+@Composable
+private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, change: (Profile) -> Unit, refresh: () -> Unit) {
+    var newName by remember { mutableStateOf(p.name) }
+    var worlds by remember { mutableStateOf(false) }
+    val weight by produceState(0L) { value = withContext(Dispatchers.IO) { Storage.size(File(p.dir, "saves")) } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        // the change comes after the file is in place, so the new picture shows at once
+        if (uri != null) work(null, always = true) { saveIcon(p, uri); runOnUiThread { change(p.copy(icon = "custom")) } }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) work(t("Profil zapisany do pliku.", "The profile was saved to a file.")) {
+            ProfilePack.write(p, Game.loader(this, p.version), worlds, contentResolver.openOutputStream(uri, "wt")!!, ProfilePack::modrinth)
+        }
+    }
+    Field(newName, t("Nazwa", "Name")) { newName = it.take(40) }
+    if (newName.trim() != p.name) Primary(t("Zapisz nazwę", "Save the name"), Modifier.fillMaxWidth()) { change(Profiles.rename(p, newName)) }
+    Text(t("Ikona", "Icon"), color = Muted, fontSize = 13.sp)
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        for ((block, picture) in blocks) {
+            val value = if (block == "grass") "" else "block:$block"
+            Box(
+                Modifier.glass(10.dp, if (value == p.icon) look.accent.copy(alpha = .25f) else Well).clickable(role = Role.RadioButton, onClickLabel = block) { change(p.copy(icon = value)) }.padding(8.dp).semantics { contentDescription = block },
+            ) { Image(painterResource(picture), null, Modifier.size(32.dp)) }
+        }
+        Tool(Icon.IMAGE, t("Własny obrazek", "Your own picture"), if (p.icon == "custom") look.light else Muted) { pick.launch(arrayOf("image/*")) }
+    }
+    Text(t("Pamięć dla gry", "Memory for the game"), color = Muted, fontSize = 13.sp)
+    Chips(listOf(0 to t("Jak w ustawieniach", "As in settings"), 1536 to "1,5 GB", 2048 to "2 GB", 3072 to "3 GB", 4096 to "4 GB"), p.memory) { change(p.copy(memory = it)) }
+    Toggle(if (weight > 0) t("Kopia i plik razem ze światami (${weight shr 20} MB)", "Copy and file with the worlds (${weight shr 20} MB)") else t("Kopia i plik razem ze światami", "Copy and file with the worlds"), worlds) { worlds = it }
+    Item(Icon.COPY, t("Zrób kopię profilu", "Make a copy of the profile"), t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
+        work(t("Kopia profilu gotowa.", "The copy is ready."), after = refresh) { Profiles.duplicate(filesDir, versions, p, worlds) }
+    }
+    Item(Icon.EXPORT, t("Zapisz profil do pliku", "Save the profile to a file"), t("Dla znajomego, na drugi telefon albo do launchera na komputerze", "For a friend, another phone or the launcher on a PC")) {
+        save.launch(p.name.replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".mrpack")
+    }
+    if (working) Text(t("Chwila…", "One moment…"), color = look.light)
 }
 
 // ---- mods
@@ -217,7 +334,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && kind == Kind.MODPACKS) unpack { pack -> contentResolver.openInputStream(uri)!!.use { i -> pack.outputStream().use { i.copyTo(it) } } }
         else if (uri != null) work(t("Dodano.", "Added."), after = { round++ }) {
-            val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: kind.type
+            val name = nameOf(uri) ?: kind.type
             Mods.add(cacheDir, profile, kind, name) { contentResolver.openInputStream(uri)!! }
         }
     }
@@ -302,18 +419,35 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
 
 @Composable
 internal fun MainActivity.SkinPage() = Page("Skin") {
+    // another account has another skin and other capes
+    key(account?.uuid) { SkinOf(account) }
+}
+
+@Composable
+private fun MainActivity.SkinOf(who: Account?) {
     var round by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<Skin?>(null) }
+    var pickedName by remember { mutableStateOf<String?>(null) }
     var worn by remember { mutableStateOf<Skin?>(null) }
     var note by remember { mutableStateOf(t("Wczytuję…", "Loading…")) }
-    val kept by produceState(emptyList<Skin>(), round) { value = withContext(Dispatchers.IO) { Skins.kept(this@SkinPage) } }
-    LaunchedEffect(account?.uuid) {
-        val a = account
+    var capes by remember { mutableStateOf<List<Cape>>(emptyList()) }
+    var tried by remember { mutableStateOf<Cape?>(null) }
+    var renamed by remember { mutableStateOf<File?>(null) }
+    var newName by remember { mutableStateOf("") }
+    var forget by remember { mutableStateOf<Kept?>(null) }
+    val kept by produceState(emptyList<Kept>(), round) { value = withContext(Dispatchers.IO) { Skins.kept(this@SkinOf) } }
+    LaunchedEffect(Unit) {
         note = try {
-            if (a != null && worn == null) worn = withContext(Dispatchers.IO) { Skins.current(a) }
-            if (a == null) t("Zaloguj się, żeby zobaczyć swój skin.", "Sign in to see your skin.") else t("To konto ma domyślny skin.", "This account has the default skin.")
+            if (who != null) worn = withContext(Dispatchers.IO) { Skins.current(who) }
+            if (who == null) t("Zaloguj się, żeby zobaczyć swój skin.", "Sign in to see your skin.") else t("To konto ma domyślny skin.", "This account has the default skin.")
         } catch (e: java.io.IOException) {
             t("Nie udało się wczytać skina. Sprawdź internet.", "Your skin could not be loaded. Check your connection.")
+        }
+        // without them the page still works, so a failure here only leaves the capes out
+        if (who != null) try {
+            capes = withContext(Dispatchers.IO) { Accounts.fresh(this@SkinOf)?.takeIf { it.uuid == who.uuid }?.let(Skins::capes).orEmpty() }
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("SlashClient", "capes", e)
         }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -321,29 +455,76 @@ internal fun MainActivity.SkinPage() = Page("Skin") {
             val png = contentResolver.openInputStream(uri)!!.use { i -> ByteArray(Skin.MAX + 1).let { b -> var n = 0; while (n < b.size) { val k = i.read(b, n, b.size - n); if (k < 0) break; n += k }; b.copyOf(n) } }
             if (png.size > Skin.MAX) throw Problem(t("Plik skina jest za duży (najwyżej 24 KB).", "The skin file is too big (24 KB at most)."))
             picked = Skin(png, Skin.looksSlim(png))
+            pickedName = nameOf(uri)?.substringBeforeLast('.')?.take(40)
         }
     }
     val shown = picked ?: worn
     Card {
-        if (shown != null) SkinView(shown, Modifier.fillMaxWidth().height(320.dp)) else Text(note, color = Muted)
-        if (shown != null) Text(if (picked != null) t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") else t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."), color = Muted, fontSize = 13.sp)
+        if (who != null) Text(who.name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        if (shown != null) SkinView(shown, Modifier.fillMaxWidth().height(320.dp), cape = (tried ?: capes.firstOrNull { it.worn })?.picture, back = tried != null) else Text(note, color = Muted)
+        if (shown != null) Text(if (picked != null || tried != null) t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") else t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."), color = Muted, fontSize = 13.sp)
     }
     picked?.let { p ->
         Choice(Icon.SKIN, t("Ręce", "Arms"), t("Wybierz te, pod które skin był rysowany.", "Pick the ones the skin was drawn for."), listOf(false to t("Zwykłe", "Classic"), true to t("Cienkie", "Slim")), p.slim) { picked = Skin(p.png, it) }
         Primary(if (working) t("Zapisuję…", "Saving…") else t("Ustaw ten skin", "Wear this skin"), Modifier.fillMaxWidth()) {
-            if (account == null) signIn() else work(t("Skin ustawiony. W grze zobaczysz go po ponownym wejściu.", "Skin set. You will see it in the game when you join again."), always = true, after = { round++ }) {
-                val a = Accounts.fresh(this@SkinPage)!!
-                Skins.upload(this@SkinPage, a, p)
+            if (who == null) signIn() else work(t("Skin ustawiony. W grze zobaczysz go po ponownym wejściu.", "Skin set. You will see it in the game when you join again."), always = true, after = { round++ }) {
+                Skins.upload(this, fresh(who), p, pickedName)
                 worn = p
                 picked = null
             }
         }
     }
     Item(Icon.IMPORT, t("Wybierz plik ze skinem", "Pick a skin file"), t("PNG 64×64 albo 64×32", "PNG of 64×64 or 64×32")) { pick.launch(arrayOf("image/png")) }
-    if (kept.isNotEmpty()) Card {
-        Heading(Icon.UNDO, t("Poprzednie skiny", "Skins worn before"))
+    if (capes.isNotEmpty()) Card {
+        Heading(Icon.CAPE, t("Peleryny", "Capes"))
+        val none = Cape("", t("Bez peleryny", "No cape"), capes.none { it.worn }, null)
+        val now = tried ?: capes.firstOrNull { it.worn } ?: none
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            for (s in kept) SkinView(s, Modifier.width(72.dp).height(120.dp).glass(10.dp, Well).clickable(role = Role.Button, onClickLabel = t("Pokaż", "Show")) { picked = s }, turning = false)
+            for (c in listOf(none) + capes) Column(
+                Modifier.width(96.dp).glass(10.dp, if (c.id == now.id) look.accent.copy(alpha = .25f) else Well, if (c.id == now.id) look.accent.copy(alpha = .6f) else GlassEdge)
+                    .clickable(role = Role.RadioButton) { tried = c }.padding(10.dp),
+                Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
+            ) {
+                val size = Modifier.width(40.dp).height(64.dp)
+                // the outer side of the cape in its picture
+                if (c.picture != null) Image(remember(c) { BitmapPainter(c.picture.asImageBitmap(), IntOffset(1, 1), IntSize(10, 16), FilterQuality.None) }, null, size) else Box(size)
+                Text(c.name, fontSize = 13.sp, color = if (c.worn) look.light else Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val c = tried
+        if (c != null && who != null && !c.worn) Primary(if (working) t("Zapisuję…", "Saving…") else if (c.id.isEmpty()) t("Zdejmij pelerynę", "Take the cape off") else t("Załóż tę pelerynę", "Wear this cape"), Modifier.fillMaxWidth()) {
+            work(if (c.id.isEmpty()) t("Peleryna zdjęta.", "The cape is off.") else t("Peleryna założona. W grze zobaczysz ją po ponownym wejściu.", "The cape is on. You will see it in the game when you join again."), always = true) {
+                Skins.wear(fresh(who), c.id.ifEmpty { null })
+                capes = capes.map { Cape(it.id, it.name, it.id == c.id, it.picture) }
+                tried = null
+            }
         }
     }
+    if (kept.isNotEmpty()) Card {
+        Heading(Icon.UNDO, t("Twoje skiny", "Your skins"))
+        for (k in kept) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = t("Pokaż", "Show")) { picked = k.skin; pickedName = null }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    SkinView(k.skin, Modifier.width(48.dp).height(80.dp), turning = false)
+                    Text(k.name, fontWeight = FontWeight.Bold)
+                }
+                Tool(Icon.EDIT, t("Zmień nazwę: ${k.name}", "Rename: ${k.name}")) { newName = k.name; renamed = if (renamed == k.file) null else k.file }
+                Tool(Icon.DELETE, t("Usuń: ${k.name}", "Delete: ${k.name}")) { forget = k }
+            }
+            if (renamed == k.file) {
+                Field(newName, t("Nazwa", "Name")) { newName = it.take(40) }
+                Primary(t("Zapisz", "Save"), Modifier.fillMaxWidth()) { Skins.rename(this@SkinOf, k.file, newName); renamed = null; round++ }
+            }
+        }
+    }
+    forget?.let { k ->
+        Dialog(
+            t("Usunąć skin „${k.name}”?", "Delete the skin “${k.name}”?"), t("Zniknie z telefonu. Konto, które go nosi, dalej go ma.", "It will be gone from the phone. An account that wears it still has it."),
+            t("Usuń", "Delete"), { forget = null; Skins.forget(this, k); round++ }, t("Anuluj", "Cancel"), { forget = null },
+        )
+    }
 }
+
+/** The session of this very account: the player may have chosen another one in the meantime. */
+private fun MainActivity.fresh(who: Account) = Accounts.fresh(this)?.takeIf { it.uuid == who.uuid }
+    ?: throw Problem(t("Wybrane jest już inne konto. Spróbuj jeszcze raz.", "Another account is chosen now. Try again."))

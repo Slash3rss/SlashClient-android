@@ -84,7 +84,7 @@ class LauncherTest {
         assertTrue(File(files, "game/client.jar").exists() && File(files, "game/assets").exists() && !File(files, "game/saves").exists())
         Profiles.erase(files, second)
         assertEquals(0, Profiles.all(files, versions).size)
-        assertTrue(!second.dir.exists() && File(files, "versions/26.4.1/client.jar").exists())
+        assertTrue(second.dir.list()!!.isEmpty() && File(files, "versions/26.4.1/client.jar").exists())
     }
 
     @Test
