@@ -5,6 +5,8 @@ plugins {
 
 // One kind of phone per APK, because each carries its own Java: -Pabi=x86_64 for the emulator.
 def abi = project.findProperty('abi') ?: 'arm64-v8a'
+// The owner's permanent key, from their own gradle.properties (tools/klucz.ps1). Phones take updates only with the same key.
+def key = abi == 'arm64-v8a' ? project.findProperty('slashclientKey') : null
 
 android {
     namespace 'pl.slashclient.launcher'
@@ -17,6 +19,19 @@ android {
         versionCode 2
         versionName '0.2'
         ndk { abiFilters abi }
+    }
+
+    if (key) {
+        signingConfigs {
+            owner {
+                storeFile file(key)
+                storePassword project.findProperty('slashclientKeyPassword')
+                keyAlias 'upload'
+                keyPassword project.findProperty('slashclientKeyPassword')
+            }
+        }
+        // the test build too, so either can be installed over the other
+        buildTypes.configureEach { signingConfig signingConfigs.owner }
     }
 
     // from tools/assets.mjs

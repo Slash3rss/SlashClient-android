@@ -15,6 +15,9 @@ dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launch
 Emulator: `bash tools/emulator-layer/build.sh <numer>` (brakujące rozszerzenie Vulkana), potem `bash tools/play.sh`
 buduje, instaluje i dochodzi do menu gry. W wersji debug plik `files/test-offline` zastępuje logowanie kontem „Proba”.
 
+Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są tylko u niego (`D:\Klucze`,
+`%USERPROFILE%\.gradle\gradle.properties`), a paczki arm64 podpisują się nim same.
+
 ## Jak to działa
 
 - `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
