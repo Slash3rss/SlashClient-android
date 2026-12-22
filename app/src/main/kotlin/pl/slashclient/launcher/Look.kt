@@ -114,6 +114,18 @@ object Icon {
     const val GIFT = "\uf06b"
     const val LOCK = "\uf023"
     const val HEART = "\uf004"
+    const val PARTY = "\ue533"
+    const val LIVE = "\uf519"
+    const val BUG = "\uf188"
+    const val GIF = "\uf118"
+    const val PIN = "\uf08d"
+    const val REPLY = "\uf3e5"
+    const val COMMUNITY = "\ue537"
+    const val NOTICE = "\uf0a1"
+    const val LINK = "\uf0c1"
+    const val UP = "\uf077"
+    const val CROWN = "\uf521"
+    const val POLL = "\uf681"
 }
 
 @Composable

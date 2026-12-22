@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD, COMMUNITIES, COMMUNITY, CLAN, BUGS }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -127,6 +127,8 @@ class MainActivity : ComponentActivity() {
     internal var chat by mutableStateOf<Pair<String, Boolean>?>(null)
     /** Whose achievements and profile are on screen; null for the player's own. */
     internal var player by mutableStateOf<Person?>(null)
+    /** The community on screen and its channel. */
+    internal var room by mutableStateOf<Pair<String, String>?>(null)
     /** The player tapped Play and waits: the game starts by itself after the download. */
     internal var playNext = false
     /** Where the game is to go right after it starts (LastPlace.arguments); empty for its own menu. */
@@ -365,8 +367,9 @@ class MainActivity : ComponentActivity() {
 
     internal fun back() {
         screen = when (screen) {
-            Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> Screen.SETTINGS
-            Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS -> Screen.FRIENDS
+            Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE, Screen.BUGS -> Screen.SETTINGS
+            Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS, Screen.COMMUNITIES, Screen.CLAN -> Screen.FRIENDS
+            Screen.COMMUNITY -> Screen.COMMUNITIES
             Screen.COSMETICS -> Screen.SKIN
             Screen.CLOUD -> Screen.PROFILES
             else -> Screen.HOME
@@ -395,6 +398,10 @@ class MainActivity : ComponentActivity() {
         Screen.COSMETICS -> CosmeticsPage()
         Screen.REWARDS -> RewardsPage()
         Screen.CLOUD -> CloudPage()
+        Screen.COMMUNITIES -> CommunitiesPage()
+        Screen.COMMUNITY -> CommunityPage()
+        Screen.CLAN -> ClanPage()
+        Screen.BUGS -> BugsPage()
     }
 
     @Composable
@@ -432,8 +439,8 @@ class MainActivity : ComponentActivity() {
         Screen.STATS -> icon == Icon.STATS
         Screen.SERVERS -> icon == Icon.SERVERS
         Screen.READ -> icon == Icon.READ
-        Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> icon == Icon.SETTINGS
-        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS -> icon == Icon.FRIENDS
+        Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE, Screen.BUGS -> icon == Icon.SETTINGS
+        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS, Screen.COMMUNITIES, Screen.COMMUNITY, Screen.CLAN -> icon == Icon.FRIENDS
         Screen.HOME, Screen.ACCOUNTS -> false
     }
 
@@ -692,6 +699,7 @@ class MainActivity : ComponentActivity() {
         }
         Item(Icon.USER, t("Konta Microsoft", "Microsoft accounts"), accounts.joinToString { it.name }.ifEmpty { t("Brak konta", "No account") }) { screen = Screen.ACCOUNTS }
         Item(Icon.CONSOLE, t("Konsola", "Console"), t("Log ostatniej gry: szukaj w nim albo go udostępnij", "The last game's log: search it or share it")) { screen = Screen.CONSOLE }
+        BugsItem()
         Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }
         Card {
             var notes by remember { mutableStateOf(s.chatNotes) }

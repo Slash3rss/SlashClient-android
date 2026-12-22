@@ -1,6 +1,8 @@
 package pl.slashclient.launcher
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -8,15 +10,14 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,7 +32,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -52,8 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -84,7 +81,7 @@ import org.json.JSONObject
 private val Online = Color(0xFF22C55E)
 
 /** What was typed and not sent, by conversation: turning the phone or a look elsewhere keeps it. */
-private val drafts = mutableStateMapOf<String, String>()
+internal val drafts = mutableStateMapOf<String, String>()
 
 /** Once, when the launcher opens: the session goes on, and a tapped notification leads to its conversation. */
 internal fun MainActivity.startSocial() {
@@ -100,6 +97,8 @@ internal fun MainActivity.startSocial() {
         // once: the same intent comes again when Android makes the screen anew
         i.removeExtra("chat")
         if (id.isEmpty()) screen = MainActivity.Screen.FRIENDS
+        else if (id == Communities.PLACE) screen = MainActivity.Screen.COMMUNITIES
+        else if (Regex("[\\w-]+/[\\w-]+").matches(id)) openRoom(id.substringBefore('/'), id.substringAfter('/'))
         // any app can send this, and the id becomes part of an address
         else if (Regex("[\\w-]+").matches(id)) openChat(id, i.getBooleanExtra("group", false))
     }
@@ -166,7 +165,7 @@ private fun Friend.dot() = when {
 }
 
 @Composable
-private fun MainActivity.PersonRow(p: Person, line: String, dot: Color? = null, unread: Int = 0, onClick: (() -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) = Row(
+internal fun MainActivity.PersonRow(p: Person, line: String, dot: Color? = null, unread: Int = 0, onClick: (() -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) = Row(
     Modifier.fillMaxWidth().clip(CircleShape).let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(vertical = 4.dp),
     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
@@ -177,19 +176,19 @@ private fun MainActivity.PersonRow(p: Person, line: String, dot: Color? = null, 
 }
 
 @Composable
-private fun RowScope.Names(name: String, line: String) = Column(Modifier.weight(1f)) {
+internal fun RowScope.Names(name: String, line: String) = Column(Modifier.weight(1f)) {
     Text(name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(line, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-private fun MainActivity.Unread(n: Int) {
+internal fun MainActivity.Unread(n: Int) {
     if (n > 0) Text(if (n > 99) "99+" else "$n", Modifier.clip(CircleShape).background(look.accent).padding(horizontal = 8.dp, vertical = 2.dp), Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 }
 
 /** Names to tick. */
 @Composable
-private fun Picks(people: List<Person>, picked: Set<String>, set: (Set<String>) -> Unit) {
+internal fun Picks(people: List<Person>, picked: Set<String>, set: (Set<String>) -> Unit) {
     for (p in people) Row(Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { set(if (p.id in picked) picked - p.id else picked + p.id) }, verticalAlignment = Alignment.CenterVertically) {
         Checkbox(p.id in picked, null, Modifier.padding(12.dp))
         Text(p.name)
@@ -228,6 +227,11 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
     }
     Item(Icon.TROPHY, t("Osiągnięcia i wyzwania", "Achievements and challenges"), t("Nagrody, zaproszenia i Twój profil gracza", "Rewards, invites and your player profile")) { player = null; screen = MainActivity.Screen.REWARDS }
     if (state.keys?.revoked == true) RevokedCard()
+    val clans by s.clans.state.collectAsState()
+    val communities by s.communities.state.collectAsState()
+    communities?.let { c -> Item(Icon.COMMUNITY, t("Społeczności", "Communities") + (state.badges["communities"]?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), c.list.joinToString { it.name }.ifEmpty { t("Duże czaty na wspólny temat", "Big chats about one thing") }) { screen = MainActivity.Screen.COMMUNITIES } }
+    clans?.let { c -> Item(Icon.CLAN, t("Klan", "Clan") + if (c.invites.isEmpty()) "" else " (${c.invites.size})", c.clan?.let { "[${it.tag}] ${it.name}" } ?: t("Załóż klan albo przyjmij zaproszenie", "Start a clan or accept an invitation")) { screen = MainActivity.Screen.CLAN } }
+    PartyCard(state)
     if (state.incoming.isNotEmpty()) Card {
         Heading(Icon.INVITE, t("Zaproszenia", "Invitations"))
         for (p in state.incoming) PersonRow(p, "@${p.handle}") {
@@ -277,6 +281,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
         for (f in friends) PersonRow(
             f, if (f.id in state.typing) t("pisze…", "typing…") else f.line(), f.dot(), f.unread, { openChat(f.id, false) },
         ) {
+            f.stream?.let { st -> Text("LIVE", Modifier.clip(CircleShape).background(Color(0xFFDC2626)).clickable(onClickLabel = t("Oglądaj: ${st.name}", "Watch: ${st.name}")) { open(st.url) }.padding(horizontal = 10.dp, vertical = 6.dp), Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             if (f.muted) Icon(Icon.MUTED, Faint, 13.sp)
             Box {
                 var open by remember { mutableStateOf(false) }
@@ -359,8 +364,11 @@ internal fun MainActivity.ChatPage() {
         if (state.me != null) trouble = withContext(Dispatchers.IO) { try { s.openChat(id, group); null } catch (e: Problem) { e.message } }
     }
     DisposableEffect(id, group) { onDispose { s.closeChat() } }
-    // the picture is only read here: Android's picker shows one, and gives nothing else away
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) sendPicture(id, group, uri) }
+    var editing by remember(id) { mutableStateOf<Message?>(null) }
+    var edited by remember(id) { mutableStateOf("") }
+    var sure by remember(id) { mutableStateOf<Sure?>(null) }
+    val clan by s.clans.state.collectAsState()
+    fun say(text: String, sent: () -> Unit = {}) = talk { try { it.send(id, group, text); sent() } catch (e: NoKeys) { plain = text } }
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { PageTitle(friend?.name ?: g?.name ?: t("Czat", "Chat")) }
@@ -373,6 +381,7 @@ internal fun MainActivity.ChatPage() {
             else -> t("Tej rozmowy już nie ma.", "This conversation is gone.")
         }
         Note(line)
+        friend?.stream?.let { st -> Item(Icon.LIVE, st.title.ifEmpty { t("${friend.name} nadaje na żywo", "${friend.name} is live") }, listOf(st.platform, st.category, t("widzów: ${st.viewers}", "viewers: ${st.viewers}")).filter { it.isNotEmpty() }.joinToString(" · ")) { open(st.url) } }
         if (members && g != null) return@Column GroupCard(state, g)
         if (open != null && open.messages.any { it.unreadable }) KeyNotice(state)
         val cannot = open?.cannotRead.orEmpty()
@@ -382,43 +391,57 @@ internal fun MainActivity.ChatPage() {
         val messages = open?.messages.orEmpty().asReversed()
         val newest = messages.firstOrNull()
         LaunchedEffect(newest?.id) { if (newest != null && (list.firstVisibleItemIndex < 3 || newest.from == state.me?.id)) list.animateScrollToItem(0) }
-        SelectionContainer(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
-                itemsIndexed(messages, { _, m -> m.id }) { i, m -> Bubble(m, messages.getOrNull(i + 1), state, group, g) }
-                if (open?.more == true) item("older") {
-                    LaunchedEffect(messages.size) { withContext(Dispatchers.IO) { try { s.older() } catch (e: Problem) { trouble = e.message } } }
-                    Note(t("Wczytuję wcześniejsze…", "Loading earlier ones…"))
-                }
-                if (open?.loaded == true && messages.isEmpty()) item { Note(t("Napisz pierwszą wiadomość.", "Write the first message.")) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
+            itemsIndexed(messages, { _, m -> m.id }) { i, m ->
+                val role = clan?.clan?.takeIf { it.chat == id }?.members?.find { it.optString("id") == m.from }?.optString("role")
+                Bubble(m, messages.getOrNull(i + 1), state, group, g, listOfNotNull(
+                    if (open?.canEdit(m, state.me?.id) == true) Option(t("Edytuj", "Edit")) { editing = m; edited = m.text } else null,
+                    if (open?.canDelete(m, state.me?.id, role) == true) Option(t("Usuń", "Delete"), true) {
+                        sure = Sure(
+                            t("Usunąć wiadomość?", "Delete the message?"), if (group) t("Zniknie u wszystkich w grupie. Tego nie da się cofnąć.", "It disappears for everyone in the group. This cannot be undone.") else t("Zniknie u Was obojga. Tego nie da się cofnąć.", "It disappears for both of you. This cannot be undone."),
+                            t("Usuń", "Delete"),
+                        ) { if (editing?.id == m.id) editing = null; talk { it.delete(open, m) } }
+                    } else null,
+                ))
             }
+            if (open?.more == true) item("older") {
+                LaunchedEffect(messages.size) { withContext(Dispatchers.IO) { try { s.older() } catch (e: Problem) { trouble = e.message } } }
+                Note(t("Wczytuję wcześniejsze…", "Loading earlier ones…"))
+            }
+            if (open?.loaded == true && messages.isEmpty()) item { Note(t("Napisz pierwszą wiadomość.", "Write the first message.")) }
         }
         if (friend == null && g == null) return@Column
         val draft = drafts[id].orEmpty()
         var typed by remember(id) { mutableStateOf(0L) }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (state.pictures) Tool(Icon.PICTURE, t("Wyślij zdjęcie", "Send a picture")) { if (!working) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            Field(draft, t("Napisz wiadomość", "Write a message"), Modifier.weight(1f), lines = 5) {
-                drafts[id] = it.take(Social.MAX_TEXT)
-                if (!group && it.isNotEmpty() && System.currentTimeMillis() - typed > 3000) { typed = System.currentTimeMillis(); s.typing(id) }
-            }
-            Tool(Icon.SEND, t("Wyślij", "Send"), if (draft.isBlank() || working) Faint else look.light) {
-                if (draft.isNotBlank()) talk {
-                    try { it.send(id, group, draft.trim()); if (drafts[id] == draft) drafts.remove(id) } catch (e: NoKeys) { plain = draft }
+        val now = editing
+        Composer(
+            if (now != null) edited else draft,
+            {
+                if (now != null) edited = it.take(Social.MAX_TEXT)
+                else {
+                    drafts[id] = it.take(Social.MAX_TEXT)
+                    if (!group && it.isNotEmpty() && System.currentTimeMillis() - typed > 3000) { typed = System.currentTimeMillis(); s.typing(id) }
                 }
-            }
+            },
+            now?.let { t("Zmieniasz: ", "Changing: ") + it.text }, { editing = null }, state.gifs.takeIf { now == null },
+            if (state.pictures && now == null) { uri -> sendPicture(id, group, uri) } else null, { say(it.message) },
+        ) {
+            if (now == null) say(draft.trim()) { if (drafts[id] == draft) drafts.remove(id) }
+            else if (open != null) talk { it.edit(open, now, edited.trim()); editing = null }
         }
     }
+    Ask(sure) { sure = null }
     plain?.let { text ->
         Dialog(
             t("Wysłać bez szyfrowania?", "Send without encryption?"),
             t("${friend?.name} ma starszy launcher, który nie zna szyfrowania. Tę wiadomość dałoby się odczytać na serwerze.", "${friend?.name} has an older launcher without encryption. This message could be read on the server."),
-            t("Wyślij niezaszyfrowaną", "Send unencrypted"), { plain = null; talk { it.send(id, group, text.trim(), open = true); if (drafts[id] == text) drafts.remove(id) } }, t("Nie wysyłaj", "Do not send"), { plain = null },
+            t("Wyślij niezaszyfrowaną", "Send unencrypted"), { plain = null; talk { it.send(id, group, text, open = true); if (drafts[id]?.trim() == text) drafts.remove(id) } }, t("Nie wysyłaj", "Do not send"), { plain = null },
         )
     }
     NewDevice(state)
 }
 
-private fun MainActivity.sendPicture(id: String, group: Boolean, uri: Uri) = talk { s ->
+internal fun MainActivity.sendPicture(id: String, group: Boolean, uri: Uri, done: String? = null) = talk(done) { s ->
     val (jpeg, w, h) = packPicture(ImageDecoder.createSource(contentResolver, uri), s)
     try {
         s.sendPicture(id, group, jpeg, w, h)
@@ -439,39 +462,66 @@ internal fun readPicture(source: ImageDecoder.Source, side: Int): Bitmap = try {
 }
 
 /** Ready to send: a JPEG as big as the server takes, and its size. Made anew, so where and when it was taken stays on the phone. */
-internal fun packPicture(source: ImageDecoder.Source, s: Social): Triple<ByteArray, Int, Int> {
+internal fun packPicture(source: ImageDecoder.Source, s: Social, most: Int = Social.MAX_PICTURE): Triple<ByteArray, Int, Int> {
     val (side, quality) = s.pictureLook()
     val picture = readPicture(source, side)
     val jpeg = (listOf(quality) + listOf(80, 70, 55).filter { it < quality }).firstNotNullOfOrNull { q ->
-        ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray().takeIf { it.size <= Social.MAX_PICTURE }
+        ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray().takeIf { it.size <= most }
     } ?: throw SocialError("too_large", 0)
     return Triple(jpeg, picture.width, picture.height)
 }
 
+/** Joins the server an invitation or a party names, with the profile chosen now. */
+internal fun MainActivity.join(server: String) {
+    if (busy()) return
+    screen = MainActivity.Screen.HOME // it shows the download and the start
+    play(LastPlace(server, null).arguments)
+}
+
+/** The bubble of a message: its colour, and a tap or a long press for what can be done with it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MainActivity.Bubble(m: Message, before: Message?, state: SocialState, group: Boolean, g: Group?) {
+internal fun MainActivity.Bubbled(mine: Boolean, modifier: Modifier, options: List<Option>, edge: Color = GlassEdge, content: @Composable ColumnScope.(menu: () -> Unit) -> Unit) = Box(modifier.widthIn(max = 300.dp)) {
+    var open by remember { mutableStateOf(false) }
+    val menu = { open = options.isNotEmpty() }
+    Column(
+        Modifier.glass(14.dp, if (mine) look.accent.copy(alpha = .22f) else Color.White.copy(alpha = .05f), edge)
+            .combinedClickable(options.isNotEmpty(), t("Opcje wiadomości", "Message options"), onLongClick = menu, onClick = menu).padding(horizontal = 12.dp, vertical = 8.dp),
+        Arrangement.spacedBy(2.dp),
+    ) { content(menu) }
+    Options(open, { open = false }, options)
+}
+
+internal fun MainActivity.copy(text: String) = getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SlashClient", text))
+
+@Composable
+private fun MainActivity.Bubble(m: Message, before: Message?, state: SocialState, group: Boolean, g: Group?, changes: List<Option>) {
     val day = DateFormat.getDateInstance(DateFormat.LONG)
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
         if (before == null || day.format(Date(before.at)) != day.format(Date(m.at))) Text(day.format(Date(m.at)), Modifier.fillMaxWidth(), Faint, fontSize = 12.sp, textAlign = TextAlign.Center)
         m.event?.let { return@Column Text(eventText(it), Modifier.fillMaxWidth(), Faint, fontSize = 13.sp, textAlign = TextAlign.Center) }
         val mine = m.from == state.me?.id
-        Column(
-            Modifier.align(if (mine) Alignment.End else Alignment.Start).widthIn(max = 300.dp).glass(14.dp, if (mine) look.accent.copy(alpha = .22f) else Color.White.copy(alpha = .05f)).padding(horizontal = 12.dp, vertical = 8.dp),
-            Arrangement.spacedBy(2.dp),
-        ) {
+        val words = !m.deleted && !m.unreadable && m.picture == null && gif(m.text) == null
+        Bubbled(mine, Modifier.align(if (mine) Alignment.End else Alignment.Start), (if (words) listOf(Option(t("Kopiuj", "Copy")) { copy(m.text) }) else emptyList()) + changes) { menu ->
             if (group && !mine && before?.from != m.from) Text(g?.members?.find { it.id == m.from }?.name ?: "?", color = look.light, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             val gif = if (m.sealed && !m.unreadable && !m.deleted) gif(m.text) else null
             when {
                 m.deleted -> Text(t("Wiadomość usunięta", "Message deleted"), color = Faint)
                 m.invite != null -> {
                     val until = m.invite.optLong("expiresAt")
-                    Text(t("Zaproszenie do gry", "Invitation to play"), fontWeight = FontWeight.Bold)
+                    val party = m.invite.text("party").takeIf { Regex("[\\w-]+").matches(it) }
+                    val server = m.invite.optString("server")
+                    Text(if (party != null) t("Zaproszenie do drużyny", "Invitation to a party") else t("Zaproszenie do gry", "Invitation to play"), fontWeight = FontWeight.Bold)
                     Text(listOf(m.invite.optString("server"), m.invite.optString("version")).filter { it.isNotEmpty() }.joinToString(" · "))
                     if (until in 1..System.currentTimeMillis()) Note(t("Wygasło.", "Expired."))
-                    else if (!mine) TextButton({ play(LastPlace(m.invite.optString("server"), null).arguments) }) { Text(t("Dołącz", "Join")) }
+                    else if (!mine && Parties.ADDRESS.matches(server)) Primary(t("Dołącz", "Join"), Modifier.fillMaxWidth()) {
+                        // a party that is over still has a server to join
+                        if (party != null) lifecycleScope.launch(Dispatchers.IO) { try { social?.parties?.answer(party, "accept") } catch (e: Problem) { /* joins all the same */ } }
+                        join(server)
+                    }
                 }
-                m.picture != null -> ChatPicture(m)
-                gif != null -> Remote(gif.first, Modifier.width(220.dp).aspectRatio(gif.second).semantics { contentDescription = "GIF" })
+                m.picture != null -> ChatPicture(m.picture, m.w, m.h, menu) { social!!.picture(m.picture) }
+                gif != null -> GifShot(gif)
                 else -> Text(linked(m.text), color = if (m.unreadable) Muted else Ink)
             }
             val meta = listOfNotNull(
@@ -484,7 +534,7 @@ private fun MainActivity.Bubble(m: Message, before: Message?, state: SocialState
 }
 
 @Composable
-private fun MainActivity.linked(text: String) = buildAnnotatedString {
+internal fun MainActivity.linked(text: String) = buildAnnotatedString {
     var at = 0
     for (l in Regex("https?://[^\\s<>\"]+").findAll(text)) {
         append(text.substring(at, l.range.first))
@@ -511,26 +561,10 @@ internal fun gif(text: String): Pair<String, Float>? {
 }
 
 @Composable
-private fun MainActivity.ChatPicture(m: Message) {
-    val s = social ?: return
-    var big by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    val picture by produceState<ImageBitmap?>(null, m.picture) {
-        value = withContext(Dispatchers.IO) { try { picture(s.picture(m.picture!!))?.asImageBitmap() } catch (e: Problem) { null } }
-        failed = value == null
-    }
-    val name = t("Zdjęcie. Dotknij, żeby powiększyć.", "Picture. Tap to enlarge.")
-    val shape = if (m.w > 0 && m.h > 0) (m.w.toFloat() / m.h).coerceIn(.3f, 4f) else 1.5f
-    Box(Modifier.width(260.dp).aspectRatio(shape).glass(10.dp, Well).clickable(role = Role.Button) { big = picture != null }.semantics { contentDescription = name }, Alignment.Center) {
-        picture?.let { Image(it, null, Modifier.fillMaxSize()) } ?: Note(if (failed) t("Nie udało się otworzyć zdjęcia.", "The picture could not be opened.") else t("Wczytuję…", "Loading…"))
-    }
-    if (big) androidx.compose.ui.window.Dialog({ big = false }, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .9f)).clickable(onClickLabel = t("Zamknij", "Close")) { big = false }) { picture?.let { Image(it, name, Modifier.fillMaxSize()) } }
-    }
-}
+internal fun MainActivity.GifShot(gif: Pair<String, Float>) = Shot(social!!.media(gif.first), Modifier.width(220.dp).aspectRatio(gif.second).semantics { contentDescription = "GIF" })
 
 /** At most about 2048 pixels wide, however big a picture the other side sent. */
-private fun picture(data: ByteArray): Bitmap? {
+internal fun picture(data: ByteArray): Bitmap? {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(data, 0, data.size, o)
     o.inSampleSize = 1
@@ -572,7 +606,7 @@ private fun MainActivity.GroupCard(state: SocialState, g: Group) = Column(Modifi
         for (p in g.members) PersonRow(p, if (p.id == g.owner) t("Założyciel", "Founder") else "@${p.handle}") {
             if (!g.clan && g.owner == me && p.id != me) Tool(Icon.CLOSE, t("Usuń z grupy: ${p.name}", "Remove from the group: ${p.name}")) { gone = p }
         }
-        if (g.clan) Note(t("To czat klanu. Osoby zmienia się w klanie.", "This is a clan's chat. Its people change in the clan."))
+        if (g.clan) TextButton({ screen = MainActivity.Screen.CLAN }) { Text(t("To czat klanu. Osoby zmienia się w klanie.", "This is a clan's chat. Its people change in the clan.")) }
     }
     if (!g.clan) {
         val others = state.friends.filter { f -> g.members.none { it.id == f.id } }
@@ -622,6 +656,7 @@ internal fun MainActivity.AccountPage() = Page(t("Konto i czat", "Account and ch
             if (a != null && me.minecraft.none { it.first == a.uuid.replace("-", "") }) TextButton({ signInFriends(link = true) }) { Text(t("Podepnij ${a.name}", "Link ${a.name}")) }
         }
     }
+    StreamsCard(s)
     state.keys?.takeIf { it.supported }?.let { Encryption(it) }
     Item(Icon.SIGN_OUT, t("Wyloguj się ze znajomych", "Sign out of friends"), t("Klucz czatu zostaje na telefonie", "The chat key stays on the phone")) { talk { it.signOut(); screen = MainActivity.Screen.FRIENDS } }
 }

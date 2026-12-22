@@ -68,7 +68,7 @@ internal fun MainActivity.CloudPage() = Page(t("Konto i kody", "Account and code
 
 @Composable
 private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, progress: (String) -> Unit, fetch: (String) -> Unit) {
-    val got = asked { s.call("GET", "/v1/cloud-profiles").also { it.getJSONArray("profiles") } }
+    val got = answerTo { s.call("GET", "/v1/cloud-profiles").also { it.getJSONArray("profiles") } }
     if (got.status == 404) return Card { Note(t("Ten serwer nie przechowuje profili.", "This server does not keep profiles.")) }
     val all = got.value ?: return Waiting(got)
     val list = all.list("profiles")
@@ -134,7 +134,7 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
 
 @Composable
 private fun MainActivity.Codes(s: Social, progress: (String) -> Unit) {
-    val got = asked { s.call("GET", "/v1/profile-shares").also { it.getJSONArray("shares") } }
+    val got = answerTo { s.call("GET", "/v1/profile-shares").also { it.getJSONArray("shares") } }
     var p by remember { mutableStateOf(profile) }
     var worlds by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }

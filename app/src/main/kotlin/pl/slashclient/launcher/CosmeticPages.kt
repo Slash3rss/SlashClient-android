@@ -49,7 +49,7 @@ internal class Answer<T>(val value: T?, val trouble: String?, val status: Int, v
 
 /** Asks away from the screen's thread, and again when a key changes; what was there stays until the new answer comes. */
 @Composable
-internal fun <T> asked(vararg keys: Any?, ask: () -> T): Answer<T> {
+internal fun <T> answerTo(vararg keys: Any?, ask: () -> T): Answer<T> {
     var round by remember { mutableIntStateOf(0) }
     var got by remember { mutableStateOf(Answer<T>(null, null, 0) { round++ }) }
     LaunchedEffect(round, *keys) {
@@ -81,7 +81,7 @@ internal fun MainActivity.CosmeticsPage() = Page(t("Kosmetyki", "Cosmetics")) {
     if (!state.signedIn) return@Page SignInCard(s)
     // the shop closes when an administrator turns it off
     val shopOpen = "shop" !in state.off
-    val got = asked(state.me?.id, state.rewards, shopOpen) { Catalog(s.call("GET", "/v1/cosmetics")) to s.call("GET", "/v1/me") }
+    val got = answerTo(state.me?.id, state.rewards, shopOpen) { Catalog(s.call("GET", "/v1/cosmetics")) to s.call("GET", "/v1/me") }
     val (all, me) = got.value ?: return@Page Waiting(got)
     var shelf by remember { mutableStateOf(Shelf.ITEMS) }
     var slot by remember { mutableStateOf("cape") }
@@ -228,7 +228,7 @@ private fun MainActivity.Closeup(s: Social, c: Cosmetic, on: Boolean, balance: I
 /** What came in and what was spent. */
 @Composable
 private fun MainActivity.History(s: Social, round: Int) {
-    val got = asked(round) { s.call("GET", "/v1/wallet?limit=100").list("ledger") }
+    val got = answerTo(round) { s.call("GET", "/v1/wallet?limit=100").list("ledger") }
     val list = got.value ?: return Waiting(got)
     val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
     Card {

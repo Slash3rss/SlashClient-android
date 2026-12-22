@@ -225,7 +225,7 @@ private fun MainActivity.ServerPage(first: Server) {
                 added?.let { message = if (it) t("Serwer jest na liście w grze.", "The server is on the game's list.") else t("Ten serwer jest już na liście w grze.", "This server is already on the game's list.") }
             }) { added = Servers.add(this@ServerPage, profile, first.name, first.ip) }
         }
-        Item(Icon.VOTE, t("Głosuj na stronie listy", "Vote on the list's website"), t("Głosy: ${s.votes}. Jeden głos dziennie.", "Votes: ${s.votes}. One vote a day.")) { open(site) }
+        VoteItem(first, s.votes, site)
         s.website?.let { url -> Item(Icon.WEB, t("Strona serwera", "The server's website"), url) { open(url) } }
         s.discord?.let { url -> Item(Icon.CHAT, "Discord", url) { open(url) } }
         Card {

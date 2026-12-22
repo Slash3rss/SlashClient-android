@@ -40,8 +40,8 @@ internal fun MainActivity.RewardsPage() = Page(player?.name ?: t("Osiągnięcia"
     if (!state.signedIn) return@Page SignInCard(s)
     val who = player
     // two things only some servers have: without them their tabs do not show
-    val challenges = asked(state.rewards, who) { if (who == null) s.call("GET", "/v1/challenges") else JSONObject() }
-    val invites = asked(state.rewards, who) { if (who == null) s.call("GET", "/v1/referrals") else JSONObject() }
+    val challenges = answerTo(state.rewards, who) { if (who == null) s.call("GET", "/v1/challenges") else JSONObject() }
+    val invites = answerTo(state.rewards, who) { if (who == null) s.call("GET", "/v1/referrals") else JSONObject() }
     var part by remember { mutableStateOf(RewardTab.LIST) }
     if (who == null) Unseen(s, state.rewards)
     Chips(
@@ -61,7 +61,7 @@ internal fun MainActivity.RewardsPage() = Page(player?.name ?: t("Osiągnięcia"
 /** Sparks that came while the player was away: the server pays by itself, so there is nothing to claim. */
 @Composable
 private fun MainActivity.Unseen(s: Social, round: Int) {
-    val got = asked(round) { s.call("GET", "/v1/wallet?limit=1").optJSONObject("unseen") }
+    val got = answerTo(round) { s.call("GET", "/v1/wallet?limit=1").optJSONObject("unseen") }
     val sum = got.value?.optInt("amount") ?: 0
     if (sum > 0) Card {
         Heading(Icon.GIFT, change(sum))
@@ -126,7 +126,7 @@ private fun category(id: String) = when (id) {
 
 @Composable
 private fun MainActivity.Achievements(s: Social, who: Person?, round: Int) {
-    val got = asked(who?.id, round) { s.call("GET", "/v1/achievements" + if (who == null) "" else "/${who.id}") }
+    val got = answerTo(who?.id, round) { s.call("GET", "/v1/achievements" + if (who == null) "" else "/${who.id}") }
     val all = got.value ?: return Waiting(got)
     val list = all.list("achievements")
     if (list.isEmpty()) return Card { Note(t("Nie ma tu jeszcze osiągnięć.", "There are no achievements here yet.")) }
@@ -161,7 +161,7 @@ private fun MainActivity.Achievements(s: Social, who: Person?, round: Int) {
 
 @Composable
 private fun MainActivity.PlayerProfile(s: Social, handle: String, own: Boolean, round: Int) {
-    val got = asked(handle, round) { s.call("GET", "/v1/profiles/${android.net.Uri.encode(handle)}").getJSONObject("profile") }
+    val got = answerTo(handle, round) { s.call("GET", "/v1/profiles/${android.net.Uri.encode(handle)}").getJSONObject("profile") }
     val p = got.value ?: return Waiting(got)
     Card {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
