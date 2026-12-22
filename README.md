@@ -23,6 +23,8 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 - `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
 - `GameActivity.kt` – gra w osobnym procesie `:game`, bo Javę da się w procesie uruchomić tylko raz
 - `TouchControls.kt` – przyciski, rozglądanie, klawiatura; `EditorActivity.kt` – ich układ
+- `Social.kt` – konto SlashClient, znajomi i czat (z tego obiektu ma korzystać też gra); `ChatCrypto.kt` i `ChatKeys.kt` – szyfrowanie zgodne z launcherem na PC; `Friends.kt` – ich ekrany; `SocialNotes.kt` – powiadomienia
+- próby czatu na lokalnym serwerze: `node tools/znajomi.mjs`; wersja debug łączy się z adresem z pliku `files/test-server` (np. `http://10.0.2.2:8811`)
 - `boot/` – startuje w Javie przed grą i zamienia adresy serwerów (SRV), których Android nie umie znaleźć
 - `native/game.cpp` – uruchamia Javę w wątku SDL; `native/vulkan.cpp` – prostuje obraz i podstawia nowe okno po powrocie
 - `native/aligned.h` – Android odmawia pamięci z wyrównaniem poniżej 8 bajtów

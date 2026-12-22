@@ -101,7 +101,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, LICENCES }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, LICENCES, FRIENDS, CHAT, ACCOUNT }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -121,6 +121,10 @@ class MainActivity : ComponentActivity() {
     /** Something from work() is going on. */
     internal var working by mutableStateOf(false)
     internal var signIn: Job? = null
+    /** Friends and chats; null for the moment it takes to read what is kept of them. */
+    internal var social by mutableStateOf<Social?>(null)
+    /** The conversation on screen: a friend's or a group's id, and whether it is a group. */
+    internal var chat by mutableStateOf<Pair<String, Boolean>?>(null)
     /** The player tapped Play and waits: the game starts by itself after the download. */
     internal var playNext = false
 
@@ -129,6 +133,7 @@ class MainActivity : ComponentActivity() {
         // the screen is always dark, also on a phone in light mode
         SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
         chosen = Profiles.current(this)
+        startSocial()
         lifecycleScope.launch(Dispatchers.IO) {
             val a = Accounts.load(this@MainActivity)
             val r = Install.ready(this@MainActivity, profile)
@@ -340,7 +345,11 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun back() {
-        screen = if (screen == Screen.LICENCES) Screen.SETTINGS else Screen.HOME
+        screen = when (screen) {
+            Screen.LICENCES -> Screen.SETTINGS
+            Screen.CHAT, Screen.ACCOUNT -> Screen.FRIENDS
+            else -> Screen.HOME
+        }
     }
 
     @Composable
@@ -352,6 +361,9 @@ class MainActivity : ComponentActivity() {
         Screen.MODS -> ModsPage()
         Screen.SKIN -> SkinPage()
         Screen.LICENCES -> Licences()
+        Screen.FRIENDS -> FriendsPage()
+        Screen.CHAT -> ChatPage()
+        Screen.ACCOUNT -> AccountPage()
     }
 
     @Composable
@@ -365,13 +377,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Everything the launcher has besides Play: its sign, its name, where it leads. */
+    @Composable
     private fun tabs(): List<Triple<String, String, () -> Unit>> = listOf(
         Triple(Icon.PROFILES, t("Profile", "Profiles")) { screen = Screen.PROFILES },
         Triple(Icon.MODS, t("Mody", "Mods")) { screen = Screen.MODS },
         Triple(Icon.WORLDS, t("Światy", "Worlds")) { screen = Screen.WORLDS },
         Triple(Icon.SKIN, "Skin") { screen = Screen.SKIN },
         Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
-        Triple(Icon.FRIENDS, t("Znajomi", "Friends")) { open("https://slashclient.pl/app/") },
+        Triple(Icon.FRIENDS, t("Znajomi", "Friends") + (social?.state?.collectAsState()?.value?.unread?.takeIf { it > 0 }?.let { " ($it)" } ?: "")) { screen = Screen.FRIENDS },
         Triple(Icon.SETTINGS, t("Ustawienia", "Settings")) { screen = Screen.SETTINGS },
     )
 
@@ -381,6 +394,7 @@ class MainActivity : ComponentActivity() {
         Screen.WORLDS -> icon == Icon.WORLDS
         Screen.SKIN -> icon == Icon.SKIN
         Screen.SETTINGS, Screen.LICENCES -> icon == Icon.SETTINGS
+        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT -> icon == Icon.FRIENDS
         Screen.HOME -> false
     }
 
@@ -554,6 +568,8 @@ class MainActivity : ComponentActivity() {
         Accounts.signOut(this)
         account = null
         screen = Screen.HOME
+        // the chats belong to whoever signed in, not to the phone
+        social?.let { s -> lifecycleScope.launch(Dispatchers.IO) { if (s.state.value.signedIn) s.signOut() } }
     }
 
     @Composable
@@ -619,6 +635,11 @@ class MainActivity : ComponentActivity() {
         Card {
             Heading(Icon.PALETTE, t("Wygląd", "Look"))
             Toggle(t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), seasonal) { seasonal = it; s.seasonal = it; dress() }
+        }
+        Card {
+            var notes by remember { mutableStateOf(s.chatNotes) }
+            Heading(Icon.FRIENDS, t("Znajomi", "Friends"))
+            Toggle(t("Powiadomienia o wiadomościach i zaproszeniach", "Notifications about messages and invitations"), notes) { notes = it; s.chatNotes = it }
         }
         Item(Icon.SHARE, t("Udostępnij log gry", "Share the game's log"), t("Gdy coś nie działa. Bez danych logowania.", "When something does not work. Without sign-in data.")) { shareLog() }
         Item(Icon.LICENCES, t("Licencje", "Licences"), t("Otwarte oprogramowanie, z którego korzystamy", "Open source software we use")) { screen = Screen.LICENCES }

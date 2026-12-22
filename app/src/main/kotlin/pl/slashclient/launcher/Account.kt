@@ -23,7 +23,7 @@ import org.json.JSONObject
 fun t(pl: String, en: String) = if (Locale.getDefault().language == "pl") pl else en
 
 /** A problem the player should read about, in words for them. */
-class Problem(message: String) : IOException(message)
+open class Problem(message: String) : IOException(message)
 
 data class Account(val name: String, val uuid: String, val xuid: String, val token: String, val refresh: String, val expiresAt: Long)
 
@@ -136,6 +136,7 @@ object Accounts {
 
     private fun file(context: Context) = File(context.filesDir, "account")
 
+    @Synchronized
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY, null) as SecretKey?)?.let { return it }
@@ -150,22 +151,34 @@ object Accounts {
 
     private fun save(context: Context, a: Account) {
         val json = JSONObject().put("name", a.name).put("uuid", a.uuid).put("xuid", a.xuid).put("token", a.token).put("refresh", a.refresh).put("expiresAt", a.expiresAt)
+        seal(file(context), json.toString())
+    }
+
+    /** Writes a text only this phone can read. */
+    internal fun seal(file: File, text: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val part = File(context.filesDir, "account.part")
-        part.writeBytes(cipher.iv + cipher.doFinal(json.toString().toByteArray()))
-        part.replace(file(context))
+        val part = File(file.path + ".part")
+        part.writeBytes(cipher.iv + cipher.doFinal(text.toByteArray()))
+        part.replace(file)
+    }
+
+    /** Null when there is none, or it was saved with a key the phone no longer has. */
+    internal fun unseal(file: File): String? = try {
+        val bytes = file.readBytes()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12)) }
+        String(cipher.doFinal(bytes, 12, bytes.size - 12))
+    } catch (e: Exception) {
+        null
     }
 
     fun load(context: Context): Account? {
         // the emulator has nobody to sign in: a debug build plays offline when tests leave this file
         if (BuildConfig.DEBUG && File(context.filesDir, "test-offline").exists()) return Account("Proba", "00000000-0000-4000-8000-000000000001", "0", "0", "", 0)
         return try {
-            val bytes = file(context).readBytes()
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12)) }
-            val j = JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12)))
+            val j = JSONObject(unseal(file(context)) ?: return null)
             Account(j.getString("name"), j.getString("uuid"), j.getString("xuid"), j.getString("token"), j.getString("refresh"), j.getLong("expiresAt"))
         } catch (e: Exception) {
-            null // nobody signed in, or saved with a key the phone no longer has: sign in again
+            null // not whole: sign in again
         }
     }
 
