@@ -199,6 +199,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
             }
         }
     }
+    Item(Icon.CLOUD, t("Profile na koncie i kody", "Profiles on your account and codes"), t("Zapisz profil na koncie SlashClient albo podaj go znajomemu kodem", "Keep a profile on your SlashClient account, or give it to a friend by a code")) { screen = MainActivity.Screen.CLOUD }
     Item(Icon.IMPORT, t("Wczytaj profil z pliku", "Add a profile from a file"), if (working) progress.ifEmpty { t("Chwila…", "One moment…") } else t("Plik .mrpack z telefonu albo z launchera na komputerze", "An .mrpack file from a phone or from the launcher on a PC")) { progress = ""; load.launch(arrayOf("*/*")) }
     val gone = all.filter { it.deleted }
     if (gone.isNotEmpty()) Card {
@@ -215,25 +216,29 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
             t("Usuń na zawsze", "Erase"), { erase = null; work(null, after = { round++ }) { Profiles.erase(filesDir, p) } }, t("Anuluj", "Cancel"), { erase = null },
         )
     }
-    pack?.let { k ->
-        Dialog(
-            t("Dodać profil „${k.name}”?", "Add the profile “${k.name}”?"),
-            t("Minecraft ${k.version}, mody: ${k.mods}, światy: ${k.worlds}. Powstanie nowy profil, Twoje zostaną bez zmian. Mody to programy, więc dodawaj tylko pliki od osób, którym ufasz.", "Minecraft ${k.version}, mods: ${k.mods}, worlds: ${k.worlds}. This makes a new profile and leaves yours as they are. Mods are programs, so add only files from people you trust.") +
-                if (k.byHand.isEmpty()) "" else t("\n\nTe mody trzeba pobrać samemu z CurseForge: ", "\n\nThese mods have to be downloaded by hand from CurseForge: ") + k.byHand.joinToString() + ".",
-            t("Dodaj", "Add"),
-            {
-                pack = null
-                work(t("Profil „${k.name}” dodany.", "The profile “${k.name}” was added."), after = { round++ }) {
-                    try {
-                        ProfilePack.import(filesDir, k, all.map { it.name }) { n, of -> progress = t("Pobieranie: ${n + 1} z $of", "Downloading: ${n + 1} of $of") }
-                    } finally {
-                        k.file.delete()
-                    }
+    pack?.let { k -> AddPack(k, { pack = null }, { progress = it }) { round++ } }
+}
+
+/** Asks before a pack becomes a new profile. */
+@Composable
+internal fun MainActivity.AddPack(k: ProfilePack.Pack, close: () -> Unit, progress: (String) -> Unit, done: () -> Unit) {
+    Dialog(
+        t("Dodać profil „${k.name}”?", "Add the profile “${k.name}”?"),
+        t("Minecraft ${k.version}, mody: ${k.mods}, światy: ${k.worlds}. Powstanie nowy profil, Twoje zostaną bez zmian. Mody to programy, więc dodawaj tylko pliki od osób, którym ufasz.", "Minecraft ${k.version}, mods: ${k.mods}, worlds: ${k.worlds}. This makes a new profile and leaves yours as they are. Mods are programs, so add only files from people you trust.") +
+            if (k.byHand.isEmpty()) "" else t("\n\nTe mody trzeba pobrać samemu z CurseForge: ", "\n\nThese mods have to be downloaded by hand from CurseForge: ") + k.byHand.joinToString() + ".",
+        t("Dodaj", "Add"),
+        {
+            close()
+            work(t("Profil „${k.name}” dodany.", "The profile “${k.name}” was added."), after = done) {
+                try {
+                    ProfilePack.import(filesDir, k, Profiles.all(filesDir, Install.versions(this)).map { it.name }) { n, of -> progress(t("Pobieranie: ${n + 1} z $of", "Downloading: ${n + 1} of $of")) }
+                } finally {
+                    k.file.delete()
                 }
-            },
-            t("Anuluj", "Cancel"), { pack = null; k.file.delete() },
-        )
-    }
+            }
+        },
+        t("Anuluj", "Cancel"), { close(); k.file.delete() },
+    )
 }
 
 /** What can be changed in a profile, and its copies. */
@@ -248,7 +253,7 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) work(t("Profil zapisany do pliku.", "The profile was saved to a file.")) {
-            ProfilePack.write(p, Game.loader(this, p.version), worlds, contentResolver.openOutputStream(uri, "wt")!!, ProfilePack::modrinth)
+            ProfilePack.write(p, Game.loader(this, p.version), worlds, contentResolver.openOutputStream(uri, "wt")!!, links = ProfilePack::modrinth)
         }
     }
     Field(newName, t("Nazwa", "Name")) { newName = it.take(40) }
@@ -277,6 +282,13 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
 
 // ---- mods
 
+/** Android slows the network down for an app behind a dark screen, and a modpack takes minutes. */
+@Composable
+internal fun MainActivity.Awake() = DisposableEffect(working) {
+    if (working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+}
+
 /** Mods, resource packs and modpacks: what the profile has, and a search on Modrinth for more. */
 @Composable
 internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
@@ -304,11 +316,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
             trouble = true
         }
     }
-    // Android slows the network down for an app behind a dark screen, and a modpack takes minutes
-    DisposableEffect(working) {
-        if (working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
+    Awake()
     /** A modpack becomes a new profile, which is then the chosen one. */
     fun unpack(get: (File) -> Unit) {
         var made: Profile? = null
@@ -478,6 +486,7 @@ private fun MainActivity.SkinOf(who: Account?) {
             }
         }
     }
+    Item(Icon.CAPE, t("Kosmetyki SlashClient", "SlashClient cosmetics"), t("Peleryny, skrzydła, zwierzaki i sklep za Iskry", "Capes, wings, pets and the shop for Sparks")) { screen = MainActivity.Screen.COSMETICS }
     Item(Icon.IMPORT, t("Wybierz plik ze skinem", "Pick a skin file"), t("PNG 64×64 albo 64×32", "PNG of 64×64 or 64×32")) { pick.launch(arrayOf("image/png")) }
     if (capes.isNotEmpty()) Card {
         Heading(Icon.CAPE, t("Peleryny", "Capes"))

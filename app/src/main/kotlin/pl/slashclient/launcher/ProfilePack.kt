@@ -26,10 +26,13 @@ object ProfilePack {
     private val config = listOf("config", "defaultconfigs", "kubejs", "scripts")
 
     /** What the launcher itself keeps in a profile's folder; a file from someone else has no say in it. */
-    private val launchers = setOf("profile.json", "modrinth.json", "installed")
+    private val launchers = setOf("profile.json", "modrinth.json", "installed", CloudLink.FILE)
 
-    /** `links` finds where files can be downloaded, by their SHA-1; those it does not know go into the pack whole. */
-    fun write(p: Profile, loader: String, worlds: Boolean, to: OutputStream, links: (List<String>) -> Map<String, String>) {
+    /**
+     * `links` finds where files can be downloaded, by their SHA-1; those it does not know go into the pack whole.
+     * For someone else the pack can go without the player's `options` and `servers`, and without the files in `skip`.
+     */
+    fun write(p: Profile, loader: String, worlds: Boolean, to: OutputStream, options: Boolean = true, servers: Boolean = true, skip: Set<String> = emptySet(), links: (List<String>) -> Map<String, String>) {
         // mods switched off and our own mod, which every launcher of ours adds by itself, stay home; so do they on a PC
         val files = content.flatMap { d -> File(p.dir, d).listFiles().orEmpty().filter { !it.name.startsWith(".") && !it.name.endsWith(".disabled") && !it.name.endsWith(".part") && !it.name.startsWith("slashclient-hud") } }
         val sums = files.filter { it.isFile }.associateWith(::sums)
@@ -41,7 +44,7 @@ object ProfilePack {
                 zip.write(bytes)
                 zip.closeEntry()
             }
-            fun pack(f: File): Unit = f.walkTopDown().filter { it.isFile && it.name != "session.lock" }.forEach { one ->
+            fun pack(f: File): Unit = f.walkTopDown().filter { it.isFile && it.name != "session.lock" && it.relativeTo(p.dir).invariantSeparatorsPath !in skip }.forEach { one ->
                 zip.putNextEntry(ZipEntry("overrides/" + one.relativeTo(p.dir).invariantSeparatorsPath))
                 one.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -55,11 +58,11 @@ object ProfilePack {
                         .put("env", JSONObject().put("client", "required").put("server", "required")).put("downloads", JSONArray().put(url)).put("fileSize", f.length()),
                 )
             }
-            for (name in config + "servers.dat" + if (worlds) listOf("saves") else emptyList()) File(p.dir, name).let { if (it.exists()) pack(it) }
+            for (name in config + (if (servers) listOf("servers.dat") else emptyList()) + if (worlds) listOf("saves") else emptyList()) File(p.dir, name).let { if (it.exists()) pack(it) }
             // Vulkan is this phone's need, a PC picks for itself
-            File(p.dir, "options.txt").let { f -> if (f.exists()) put("overrides/options.txt", f.readLines().filter { !it.startsWith("preferredGraphicsBackend:") }.joinToString("\n", postfix = "\n").toByteArray()) }
+            File(p.dir, "options.txt").let { f -> if (options && f.exists() && f.name !in skip) put("overrides/options.txt", f.readLines().filter { !it.startsWith("preferredGraphicsBackend:") }.joinToString("\n", postfix = "\n").toByteArray()) }
             if (p.icon == "custom" && p.picture.exists()) pack(p.picture)
-            val parts = JSONArray(content + listOf("config", "options", "servers", "settings") + if (worlds) listOf("worlds") else emptyList())
+            val parts = JSONArray(content + listOfNotNull("config", "options".takeIf { options }, "servers".takeIf { servers }, "settings", "worlds".takeIf { worlds }))
             // without the memory: what is right for a phone is wrong for a PC and the other way round
             put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", "fabric").put("loaderVersion", "").put("icon", p.icon).put("hud", true).toString(2).toByteArray())
             put(
@@ -69,6 +72,26 @@ object ProfilePack {
             )
         }
     }
+
+    /** Settings files of the kinds searched for secrets, as in the PC launcher's profileShare.ts. */
+    private val texts = Regex("\\.(json5?|jsonc|toml|properties|cfg|conf|ini|ya?ml|txt|js|snbt)$", RegexOption.IGNORE_CASE)
+    private val secret = Regex("(pass(word|wd|phrase)?|token|secret|api[_-]?key|private[_-]?key|access[_-]?key|auth[_-]?key|webhook|credentials?)", RegexOption.IGNORE_CASE)
+    private val setting = Regex("""["']?([\w.-]{2,64})["']?\s*[:=]\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s,;#}\]"']+))""")
+    private val harmless = Regex("""(true|false|null|none|nil|undefined|yes|no|on|off|default|changeme|your[\w-]*|<[^>]*>|\$\{[^}]*\}|-?\d+(\.\d+)?)""", RegexOption.IGNORE_CASE)
+    private val about = Regex("(count|length|size|enabled|visible|timeout|duration|limit|max|min)$", RegexOption.IGNORE_CASE)
+    private val webhook = Regex("""https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+""")
+
+    /** Names of the settings in a text that look like they hold a password or a token, never the values. */
+    fun secrets(text: String): List<String> = (setting.findAll(text).filter { m ->
+        val value = (2..4).firstNotNullOfOrNull { m.groups[it]?.value }.orEmpty().trim()
+        secret.containsMatchIn(m.groupValues[1]) && value.length >= 4 && !harmless.matches(value) && !about.containsMatchIn(m.groupValues[1])
+    }.map { it.groupValues[1] } + if (webhook.containsMatchIn(text)) listOf("webhook URL") else emptyList()).distinct().take(6).toList()
+
+    /** Files that should not go to someone else unasked: with what looks like a secret in them, or (an empty list) too big to search. */
+    fun risky(p: Profile, options: Boolean): Map<String, List<String>> = (config + if (options) listOf("options.txt") else emptyList())
+        .flatMap { File(p.dir, it).walkTopDown().filter { f -> f.isFile && texts.containsMatchIn(f.name) } }
+        .associate { f -> f.relativeTo(p.dir).invariantSeparatorsPath to if (f.length() > 1 shl 20) emptyList() else secrets(f.readText()).ifEmpty { null } }
+        .mapNotNull { (name, keys) -> keys?.let { name to it } }.toMap()
 
     private fun sums(f: File): Pair<String, String> {
         val sha1 = MessageDigest.getInstance("SHA-1")

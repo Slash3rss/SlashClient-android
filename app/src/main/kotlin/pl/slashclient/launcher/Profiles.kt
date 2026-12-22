@@ -81,7 +81,7 @@ object Profiles {
     fun freeName(name: String, taken: List<String>) = generateSequence(1) { it + 1 }.map { if (it == 1) name else "${name.take(34).trimEnd()} ($it)" }.first { n -> taken.none { it.equals(n, true) } }
 
     /** What a copy does without: notes of each game, pictures and old copies of worlds, which can be huge. */
-    private val left = setOf("logs", "crash-reports", "screenshots", "backups", "debug", "profile.json")
+    private val left = setOf("logs", "crash-reports", "screenshots", "backups", "debug", "profile.json", CloudLink.FILE)
 
     fun duplicate(files: File, versions: List<String>, p: Profile, worlds: Boolean): Profile {
         val copied = p.dir.listFiles().orEmpty().filter { it.name !in common(files, p) && it.name !in left && (worlds || it.name != "saves") }

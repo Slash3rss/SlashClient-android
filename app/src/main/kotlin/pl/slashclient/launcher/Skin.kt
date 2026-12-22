@@ -235,6 +235,8 @@ fun SkinView(skin: Skin, modifier: Modifier, turning: Boolean = true, cape: Bitm
             val worn = if (cape == null) emptyList() else listOf(CAPE)
             for (b in (if (cos(turn) >= 0) worn + limbs else limbs + worn) + parts[0]) for (outer in if (b === CAPE) listOf(false) else listOf(false, true)) {
                 val picture = if (b === CAPE) cape!! else skin.picture
+                // capes from SlashClient have four dots where Minecraft's have one
+                val fine = picture.width / 64
                 fun place(x: Float, y: Float, z: Float) = if (b === CAPE) spot(-x, y, -z) else spot(x, y, z)
                 val o = if (outer) b.off else 0f
                 val u = if (outer) b.outerU else b.u
@@ -247,7 +249,7 @@ fun SkinView(skin: Skin, modifier: Modifier, turning: Boolean = true, cape: Bitm
                     val m = Matrix().apply { setPolyToPoly(floatArrayOf(0f, 0f, w.toFloat(), 0f, 0f, h.toFloat()), 0, floatArrayOf(a[0], a[1], r[0], r[1], l[0], l[1]), 0, 3) }
                     canvas.save()
                     canvas.concat(m)
-                    canvas.drawBitmap(picture, Rect(px, py, px + w, py + h), RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
+                    canvas.drawBitmap(picture, Rect(px * fine, py * fine, (px + w) * fine, (py + h) * fine), RectF(0f, 0f, w.toFloat(), h.toFloat()), paint)
                     canvas.restore()
                 }
                 side(u + b.d, v, b.w, b.d, place(x0, y0, z0), place(x1, y0, z0), place(x0, y0, z1))
