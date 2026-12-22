@@ -81,6 +81,14 @@ object Icon {
     const val UNDO = "\uf2ea"
     const val EDIT = "\uf304"
     const val DONE = "\uf00c"
+    const val SERVERS = "\uf233"
+    const val READ = "\uf518"
+    const val COPY = "\uf0c5"
+    const val STAR = "\uf005"
+    const val VOTE = "\uf164"
+    const val WEB = "\uf0ac"
+    const val CHAT = "\uf086"
+    const val LIST = "\uf03a"
 }
 
 @Composable

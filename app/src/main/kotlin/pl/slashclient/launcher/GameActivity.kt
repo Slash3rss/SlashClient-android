@@ -44,7 +44,7 @@ class GameActivity : SDLActivity() {
         val net = getSystemService(ConnectivityManager::class.java)
         writeDns(net.getLinkProperties(net.activeNetwork))
         net.registerDefaultNetworkCallback(network)
-        launch = Game.arguments(this, Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0), w, h, dns)
+        launch = Game.arguments(this, Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0), w, h, dns, intent.getStringArrayExtra("quick").orEmpty().toList())
         SDLSurface.scale = scale
         super.onCreate(state)
         controls = TouchControls(this, scale)

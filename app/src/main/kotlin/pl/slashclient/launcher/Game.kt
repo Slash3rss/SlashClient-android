@@ -102,8 +102,8 @@ object Game {
 
     fun log(context: Context) = File(context.filesDir, "game-log.txt")
 
-    /** What native/game.cpp takes: log file, Java home, working folder, main class, Java's options, "--", the game's arguments. */
-    fun arguments(context: Context, account: Account, width: Int, height: Int, dns: File): Array<String> {
+    /** What native/game.cpp takes: log file, Java home, working folder, main class, Java's options, "--", the game's arguments. `quick`: straight to a server or a world. */
+    fun arguments(context: Context, account: Account, width: Int, height: Int, dns: File, quick: List<String> = emptyList()): Array<String> {
         val profile = Profiles.current(context)
         val version = profile.version
         val dir = profile.dir
@@ -140,7 +140,7 @@ object Game {
             "--username", account.name, "--uuid", account.uuid.replace("-", ""), "--accessToken", account.token,
             "--xuid", account.xuid, "--clientId", Accounts.CLIENT_ID,
             "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", "$shared/assets",
-            "--assetIndex", launch.getString("assetIndex"), "--versionType", "release",
+            "--assetIndex", launch.getString("assetIndex"), "--versionType", "release", *quick.toTypedArray(),
         )
     }
 

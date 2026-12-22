@@ -101,7 +101,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, LICENCES }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, LICENCES, SERVERS, READ }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -123,6 +123,8 @@ class MainActivity : ComponentActivity() {
     internal var signIn: Job? = null
     /** The player tapped Play and waits: the game starts by itself after the download. */
     internal var playNext = false
+    /** Where the game is to go right after it starts (LastPlace.arguments); empty for its own menu. */
+    private var quick = emptyList<String>()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -155,7 +157,7 @@ class MainActivity : ComponentActivity() {
     internal fun playIfWaiting() {
         if (!playNext || !ready || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         playNext = false
-        play()
+        play(quick)
     }
 
     internal fun dress() {
@@ -242,7 +244,8 @@ class MainActivity : ComponentActivity() {
         message = t("Nie ma przeglądarki. Otwórz na innym urządzeniu: $url", "There is no browser. Open this on another device: $url")
     }
 
-    internal fun play() {
+    internal fun play(to: List<String> = emptyList()) {
+        quick = to
         if (Game.running(this)) return startActivity(Intent(this, GameActivity::class.java))
         if (starting || !loaded) return
         if (account == null) return signIn()
@@ -251,7 +254,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 account = withContext(Dispatchers.IO) { Accounts.fresh(this@MainActivity) }
-                startActivity(Intent(this@MainActivity, GameActivity::class.java))
+                startActivity(Intent(this@MainActivity, GameActivity::class.java).putExtra("quick", to.toTypedArray()))
             } catch (e: Problem) {
                 message = e.message
             } finally {
@@ -352,6 +355,8 @@ class MainActivity : ComponentActivity() {
         Screen.MODS -> ModsPage()
         Screen.SKIN -> SkinPage()
         Screen.LICENCES -> Licences()
+        Screen.SERVERS -> ServersPage()
+        Screen.READ -> ReadPage()
     }
 
     @Composable
@@ -369,6 +374,8 @@ class MainActivity : ComponentActivity() {
         Triple(Icon.PROFILES, t("Profile", "Profiles")) { screen = Screen.PROFILES },
         Triple(Icon.MODS, t("Mody", "Mods")) { screen = Screen.MODS },
         Triple(Icon.WORLDS, t("Światy", "Worlds")) { screen = Screen.WORLDS },
+        Triple(Icon.SERVERS, t("Serwery", "Servers")) { screen = Screen.SERVERS },
+        Triple(Icon.READ, t("Nowości i wiki", "News and wiki")) { screen = Screen.READ },
         Triple(Icon.SKIN, "Skin") { screen = Screen.SKIN },
         Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
         Triple(Icon.FRIENDS, t("Znajomi", "Friends")) { open("https://slashclient.pl/app/") },
@@ -380,6 +387,8 @@ class MainActivity : ComponentActivity() {
         Screen.MODS -> icon == Icon.MODS
         Screen.WORLDS -> icon == Icon.WORLDS
         Screen.SKIN -> icon == Icon.SKIN
+        Screen.SERVERS -> icon == Icon.SERVERS
+        Screen.READ -> icon == Icon.READ
         Screen.SETTINGS, Screen.LICENCES -> icon == Icon.SETTINGS
         Screen.HOME -> false
     }
@@ -458,7 +467,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     internal fun PageTitle(title: String) = Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = t("Wróć", "Back")) { back() }.padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = t("Wróć", "Back")) { onBackPressedDispatcher.onBackPressed() }.padding(vertical = 8.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
         Icon(Icon.BACK, Muted, 18.sp)
@@ -496,6 +505,7 @@ class MainActivity : ComponentActivity() {
                         Text(status, color = if (s is Install.State.Failed) Bad else Muted)
                     }
                 }
+                ComeBack()
                 if (!wide) Tabs(2)
             }
             PlayBar(state, wide)
