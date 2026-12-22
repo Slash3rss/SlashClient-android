@@ -21,6 +21,8 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 ## Jak to działa
 
 - `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
+- `ProfilePack.kt` – profil w pliku `.mrpack`, wspólnym z launcherem na PC; `Crash.kt` – powód awarii z logu; `PlayTime.kt` – czas gry;
+  `Storage.kt` – zajęte miejsce i nieużywane wersje gry
 - `GameActivity.kt` – gra w osobnym procesie `:game`, bo Javę da się w procesie uruchomić tylko raz
 - `TouchControls.kt` – przyciski, rozglądanie, klawiatura; `EditorActivity.kt` – ich układ
 - `boot/` – startuje w Javie przed grą i zamienia adresy serwerów (SRV), których Android nie umie znaleźć

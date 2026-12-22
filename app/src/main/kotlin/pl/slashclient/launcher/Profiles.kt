@@ -2,13 +2,23 @@ package pl.slashclient.launcher
 
 import android.content.Context
 import java.io.File
+import java.io.IOException
 import org.json.JSONException
 import org.json.JSONObject
 
 /** A game with its own worlds, mods and settings: one folder, described by the profile.json in it. */
-class Profile(val dir: File, val version: String, val name: String, val deleted: Boolean) {
-    override fun equals(other: Any?) = other is Profile && dir == other.dir && version == other.version && name == other.name && deleted == other.deleted
-    override fun hashCode() = dir.hashCode()
+data class Profile(
+    val dir: File, val version: String, val name: String, val deleted: Boolean,
+    /** As on a PC: empty for grass, "block:stone" and the like, or "custom" for a picture in the folder. */
+    val icon: String = "",
+    /** In MB; 0 when the profile takes what is in the settings. */
+    val memory: Int = 0,
+) {
+    /** What the launcher calls it in its own notes: the folder never changes, the name can. */
+    fun key(files: File) = dir.relativeTo(files).invariantSeparatorsPath
+
+    /** The player's own picture; one that came from a PC can be of another kind. */
+    val picture get() = listOf("png", "webp", "gif").map { File(dir, ".slashclient/icon.$it") }.let { all -> all.firstOrNull { it.exists() } ?: all[0] }
 }
 
 object Profiles {
@@ -24,42 +34,77 @@ object Profiles {
     private fun read(dir: File, version: String?): Profile? {
         val j = try {
             JSONObject(File(dir, "profile.json").readText())
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             null
         } catch (e: JSONException) {
             null
         }
         val v = version ?: j?.optString("version")?.ifEmpty { null } ?: return null
-        return Profile(dir, v, j?.optString("name")?.ifEmpty { null } ?: "Minecraft $v", j?.optBoolean("deleted") ?: false)
+        return Profile(dir, v, j?.optString("name")?.ifEmpty { null } ?: "Minecraft $v", j?.optBoolean("deleted") ?: false, j?.optString("icon") ?: "", j?.optInt("memory") ?: 0)
     }
 
     fun save(p: Profile): Profile {
         p.dir.mkdirs()
         val part = File(p.dir, "profile.json.part")
-        part.writeText(JSONObject().put("name", p.name).put("version", p.version).put("deleted", p.deleted).toString())
+        part.writeText(JSONObject().put("name", p.name).put("version", p.version).put("deleted", p.deleted).put("icon", p.icon).put("memory", p.memory).toString())
         part.replace(File(p.dir, "profile.json"))
         return p
     }
 
-    fun create(files: File, name: String, version: String): Profile {
+    fun create(files: File, name: String, version: String) = save(Profile(next(files), version, name.trim().ifEmpty { "Minecraft $version" }, false))
+
+    /** The folder of the next new profile. */
+    fun next(files: File): File {
         val root = File(files, "profiles")
-        val n = (root.listFiles().orEmpty().maxOfOrNull { it.name.toIntOrNull() ?: 0 } ?: 0) + 1
-        return save(Profile(File(root, "$n"), version, name.trim().ifEmpty { "Minecraft $version" }, false))
+        return File(root, "${(root.listFiles().orEmpty().maxOfOrNull { it.name.toIntOrNull() ?: 0 } ?: 0) + 1}")
     }
 
-    fun rename(p: Profile, name: String) = save(Profile(p.dir, p.version, name.trim().ifEmpty { "Minecraft ${p.version}" }, p.deleted))
+    fun rename(p: Profile, name: String) = save(p.copy(name = name.trim().ifEmpty { "Minecraft ${p.version}" }))
+
+    /** A new profile with files in it. They are gathered aside, so one that was cut short never shows up in the list. */
+    @Synchronized
+    fun build(files: File, like: Profile, fill: (File) -> Unit): Profile {
+        val stage = File(files, "profile.part").apply { deleteRecursively(); mkdirs() }
+        try {
+            fill(stage)
+            save(like.copy(dir = stage))
+            val dir = next(files)
+            dir.parentFile!!.mkdirs()
+            if (!stage.renameTo(dir)) throw IOException("profile not moved")
+            return like.copy(dir = dir)
+        } finally {
+            stage.deleteRecursively()
+        }
+    }
+
+    /** `name`, or "name (2)" and so on when a profile is already called that. */
+    fun freeName(name: String, taken: List<String>) = generateSequence(1) { it + 1 }.map { if (it == 1) name else "${name.take(34).trimEnd()} ($it)" }.first { n -> taken.none { it.equals(n, true) } }
+
+    /** What a copy does without: notes of each game, pictures and old copies of worlds, which can be huge. */
+    private val left = setOf("logs", "crash-reports", "screenshots", "backups", "debug", "profile.json")
+
+    fun duplicate(files: File, versions: List<String>, p: Profile, worlds: Boolean): Profile {
+        val copied = p.dir.listFiles().orEmpty().filter { it.name !in common(files, p) && it.name !in left && (worlds || it.name != "saves") }
+        val need = copied.sumOf(Storage::size) + (100L shl 20)
+        if (files.usableSpace < need) throw Storage.full(need, files)
+        return build(files, p.copy(name = freeName(t("${p.name.take(32)} (kopia)", "${p.name.take(32)} (copy)"), all(files, versions).map { it.name }))) { to -> copied.forEach { it.copyRecursively(File(to, it.name)) } }
+    }
+
+    /** What lies in the oldest folders but belongs to every profile. */
+    private fun common(files: File, p: Profile) =
+        if (p.dir == Install.shared(files)) setOf("assets", "libraries", "client.jar") else if (p.dir.parentFile == File(files, "profiles")) emptySet() else setOf("client.jar")
 
     /** Only marks it: the worlds stay on the phone until the player erases them. */
-    fun delete(p: Profile, deleted: Boolean = true) = save(Profile(p.dir, p.version, p.name, deleted))
+    fun delete(p: Profile, deleted: Boolean = true) = save(p.copy(deleted = deleted))
 
     /** For good. The oldest folders also hold files that other profiles use, and those stay. */
     fun erase(files: File, p: Profile) {
         // first, so an erase that is cut short leaves a removed profile, not a half empty one in the list
         val last = listOf("options.txt", "profile.json")
-        val shared = if (p.dir == Install.shared(files)) setOf("assets", "libraries", "client.jar") else if (p.dir.parentFile == File(files, "profiles")) emptySet() else setOf("client.jar")
+        val shared = common(files, p)
         p.dir.listFiles().orEmpty().filter { it.name !in shared && it.name !in last }.forEach { it.deleteRecursively() }
         last.forEach { File(p.dir, it).delete() }
-        if (shared.isEmpty()) p.dir.delete()
+        // the empty folder stays: a new profile with the same number would inherit the play time of this one
     }
 
     fun visible(context: Context) = all(context.filesDir, Install.versions(context)).filter { !it.deleted }
@@ -69,10 +114,10 @@ object Profiles {
         val list = visible(context)
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val path = prefs.getString("profile", null) ?: prefs.getString("version", null)?.let { Install.versionDir(context.filesDir, it).relativeTo(context.filesDir).path }
-        return list.firstOrNull { it.dir.relativeTo(context.filesDir).path == path } ?: list.firstOrNull()
+        return list.firstOrNull { it.key(context.filesDir) == path } ?: list.firstOrNull()
             ?: Install.versions(context).first().let { create(context.filesDir, "", it) }
     }
 
     fun choose(context: Context, p: Profile) =
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("profile", p.dir.relativeTo(context.filesDir).path).apply()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("profile", p.key(context.filesDir)).apply()
 }

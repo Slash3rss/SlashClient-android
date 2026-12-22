@@ -81,6 +81,12 @@ object Icon {
     const val UNDO = "\uf2ea"
     const val EDIT = "\uf304"
     const val DONE = "\uf00c"
+    const val STATS = "\uf080"
+    const val CONSOLE = "\uf120"
+    const val STORAGE = "\uf0a0"
+    const val IMAGE = "\uf03e"
+    const val COPY = "\uf0c5"
+    const val CAPE = "\uf6fa"
 }
 
 @Composable

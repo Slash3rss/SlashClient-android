@@ -23,7 +23,7 @@ object Mods {
     private const val FABRIC_API = "P7dR8mSH"
     private const val OFF = ".disabled"
 
-    private fun ours(name: String) = name.startsWith("fabric-api-") || name.startsWith("slashclient-hud")
+    fun ours(name: String) = name.startsWith("fabric-api-") || name.startsWith("slashclient-hud")
 
     fun list(profile: Profile): List<Mod> = File(profile.dir, "mods").listFiles().orEmpty()
         .filter { (it.name.endsWith(".jar") || it.name.endsWith(".jar$OFF")) && !ours(it.name) }
