@@ -1,25 +1,28 @@
-# SlashClient na Androida (próba)
+# SlashClient na Androida
 
-Własna aplikacja, która uruchamia Minecraft Java 26.3 z Fabric i modem SlashClient: Java 25, SDL3 i Vulkan, bez kodu
-z innych launcherów. To próba: nie ma logowania, pobierania gry ani ekranów launchera, a sterowanie jest prowizoryczne.
+Launcher Minecraft Java 26.3 na telefon z Fabric i modem SlashClient: logowanie Microsoft, pobieranie gry, sterowanie
+dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launcherów. Opis:
+`docs/superpowers/specs/2026-12-22-pierwsza-wersja-design.md`.
 
-## Uruchomienie
+## Budowanie
 
-1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`
+1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs`
 2. `bash tools/fetch-sources.sh`
 3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`)
-4. `node tools/fetch-game.mjs downloads/game <slashclient-hud-26.3.jar>`
-5. `./gradlew assembleDebug`
-6. `bash tools/run.sh <numer z adb devices> --files` (bez `--files`: sama aplikacja)
+4. `node tools/assets.mjs arm64-v8a <slashclient-hud-26.3.jar>`
+5. `./gradlew testDebugUnitTest assembleDebug -Pabi=arm64-v8a`
 
-Emulator nie ma rozszerzenia Vulkana, którego wymaga gra: `bash tools/emulator-layer/build.sh <numer>` przed krokiem 5.
+Emulator: `bash tools/emulator-layer/build.sh <numer>` (brakujące rozszerzenie Vulkana), potem `bash tools/play.sh`
+buduje, instaluje i dochodzi do menu gry. W wersji debug plik `files/test-offline` zastępuje logowanie kontem „Proba”.
 
 ## Jak to działa
 
-- `native/game.cpp` – uruchamia Javę gry w procesie aplikacji, w wątku SDL
-- `native/vulkan.cpp` – prostuje obrócony obraz i podstawia nowe okno po powrocie do gry
+- `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
+- `GameActivity.kt` – gra w osobnym procesie `:game`, bo Javę da się w procesie uruchomić tylko raz
+- `TouchControls.kt` – przyciski, rozglądanie, klawiatura; `EditorActivity.kt` – ich układ
+- `boot/` – startuje w Javie przed grą i zamienia adresy serwerów (SRV), których Android nie umie znaleźć
+- `native/game.cpp` – uruchamia Javę w wątku SDL; `native/vulkan.cpp` – prostuje obraz i podstawia nowe okno po powrocie
 - `native/aligned.h` – Android odmawia pamięci z wyrównaniem poniżej 8 bajtów
-- `TouchControls.java` – sterowanie próbne
 
 ## Cudze części i ich licencje
 
@@ -33,5 +36,5 @@ Emulator nie ma rozszerzenia Vulkana, którego wymaga gra: `bash tools/emulator-
 | JNA | Apache-2.0 / LGPL-2.1 |
 | OpenJDK 25 na Androida (AngelAuraMC/angelauramc-openjdk-build) | GPL-2.0 z wyjątkiem Classpath |
 
-Przed udostępnieniem komukolwiek: teksty tych licencji w aplikacji i źródła Javy oraz OpenAL Soft do pobrania.
-Plików Minecrafta nie dołączamy, launcher ma je pobierać od Mojanga.
+Teksty licencji są w aplikacji. Przed udostępnieniem komukolwiek: źródła Javy i OpenAL Soft do pobrania oraz stały klucz podpisu.
+Plików Minecrafta nie dołączamy, launcher pobiera je od Mojanga.

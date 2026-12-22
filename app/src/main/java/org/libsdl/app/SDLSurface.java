@@ -42,6 +42,9 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     // Keep track of the surface size to normalize touch events
     protected float mWidth, mHeight;
 
+    // SlashClient: the player's "game resolution", 1 for full
+    public static float scale = 1;
+
     // Is SurfaceView ready for rendering
     protected boolean mIsSurfaceReady;
 
@@ -129,6 +132,9 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             return;
         }
 
+        // SlashClient: the game draws a smaller picture and Vulkan stretches it over the whole surface
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
         mWidth = width;
         mHeight = height;
         int nDeviceWidth = width;

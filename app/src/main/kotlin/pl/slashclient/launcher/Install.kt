@@ -1,0 +1,232 @@
+package pl.slashclient.launcher
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** One line of assets/files.txt: everything the game needs, with its hash, listed when the app was built. */
+class GameFile(line: String) {
+    val sha1: String
+    val size: Long
+    val path: String
+    val url: String
+
+    init {
+        val p = line.split(' ', limit = 4)
+        sha1 = p[0]
+        size = p[1].toLong()
+        path = p[2]
+        url = p[3]
+    }
+}
+
+object Install {
+    sealed interface State {
+        data object Idle : State
+        class Working(val done: Long, val total: Long) : State
+        class Failed(val message: String) : State
+        data object Ready : State
+    }
+
+    val state = MutableStateFlow<State>(State.Idle)
+
+    fun gameDir(context: Context) = File(context.filesDir, "game")
+    fun javaDir(context: Context) = File(context.filesDir, "jre")
+
+    fun files(context: Context) = context.assets.open("files.txt").bufferedReader().readLines().filter { it.isNotBlank() }.map(::GameFile)
+
+    /** A file gets its name only after its hash was checked, so its size is enough to know it is whole. */
+    fun missing(dir: File, files: List<GameFile>) = files.filter { File(dir, it.path).length() != it.size }
+
+    /** Downloads what is missing and unpacks Java; blocks until done. Interrupted, it goes on from the last whole file. */
+    fun run(context: Context) {
+        val dir = gameDir(context)
+        val files = files(context)
+        val todo = missing(dir, files)
+        val left = todo.sumOf { it.size }
+        val total = files.sumOf { it.size }
+        val needJava = !javaReady(context)
+        val need = left + (if (needJava) 180L shl 20 else 0) + (300L shl 20)
+        if ((left > 0 || needJava) && context.filesDir.usableSpace < need) {
+            throw Problem(t("Za mało miejsca: potrzeba ${need shr 20} MB, a wolne jest ${context.filesDir.usableSpace shr 20} MB.", "Not enough space: ${need shr 20} MB needed, ${context.filesDir.usableSpace shr 20} MB free."))
+        }
+        val done = AtomicLong(total - left)
+        fun report() {
+            state.value = State.Working(done.get(), total)
+        }
+        report()
+        if (needJava) unpackJava(context)
+        System.setProperty("http.maxConnections", "12")
+        val pool = Executors.newFixedThreadPool(12)
+        try {
+            val jobs: List<Future<*>> = todo.map { f ->
+                pool.submit {
+                    download(f, File(dir, f.path)) { done.addAndGet(it.toLong()); report() }
+                }
+            }
+            for (j in jobs) {
+                try {
+                    j.get()
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw e.cause ?: e
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        // an older Fabric API of ours next to the new one would stop the game
+        val ours = files.map { File(dir, it.path) }.toSet()
+        File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
+        copyAsset(context, "slashclient-hud.jar", File(dir, "mods/slashclient-hud.jar"))
+        copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
+        marker(context).writeText(version(context))
+    }
+
+    /** Everything is on the phone and from this version of the app. */
+    fun ready(context: Context) = javaReady(context) && marker(context).let { it.exists() && it.readText() == version(context) } &&
+        missing(gameDir(context), files(context)).isEmpty()
+
+    private fun marker(context: Context) = File(context.filesDir, "installed")
+    private fun version(context: Context) = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+    private fun javaReady(context: Context) = File(javaDir(context), "slash-size").let { it.exists() && it.readText() == javaSize(context) }
+    private fun javaSize(context: Context) = context.assets.openFd("jre.zip").use { it.length.toString() }
+
+    private fun unpackJava(context: Context) {
+        val fresh = File(context.filesDir, "jre.new")
+        fresh.deleteRecursively()
+        unzip(context.assets.open("jre.zip"), fresh)
+        File(fresh, "slash-size").writeText(javaSize(context))
+        javaDir(context).deleteRecursively()
+        if (!fresh.renameTo(javaDir(context))) throw IOException("Java not unpacked")
+    }
+
+    private fun copyAsset(context: Context, name: String, to: File) {
+        to.parentFile!!.mkdirs()
+        val part = File(to.path + ".part")
+        context.assets.open(name).use { i -> part.outputStream().use { i.copyTo(it) } }
+        part.replace(to)
+    }
+
+    private fun download(f: GameFile, to: File, progress: (Int) -> Unit) {
+        var tries = 0
+        while (true) {
+            var got = 0
+            try {
+                to.parentFile!!.mkdirs()
+                val part = File(to.path + ".part")
+                val sha = MessageDigest.getInstance("SHA-1")
+                val c = URL(f.url).openConnection() as HttpURLConnection
+                c.connectTimeout = 15_000
+                c.readTimeout = 30_000
+                c.inputStream.use { input ->
+                    part.outputStream().use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            if (Thread.interrupted()) throw InterruptedException()
+                            out.write(buffer, 0, n)
+                            sha.update(buffer, 0, n)
+                            got += n
+                            progress(n)
+                        }
+                    }
+                }
+                if (hex(sha.digest()) != f.sha1) throw IOException("bad hash: ${f.path}")
+                part.replace(to)
+                return
+            } catch (e: IOException) {
+                progress(-got)
+                if (++tries == 4) throw e
+                Thread.sleep(1000L * tries)
+            }
+        }
+    }
+
+    fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+}
+
+/** Takes the other file's name and place in one step, so a crash leaves either the old or the new one whole. */
+fun File.replace(to: File) {
+    Files.move(toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+}
+
+/** Unpacks a zip; a name that leads outside the folder stops it. */
+fun unzip(input: InputStream, to: File, rename: (String) -> String? = { it }) {
+    val root = to.canonicalPath + File.separator
+    ZipInputStream(input.buffered()).use { zip ->
+        while (true) {
+            val e = zip.nextEntry ?: break
+            val file = File(to, rename(e.name) ?: continue)
+            if (!(file.canonicalPath + File.separator).startsWith(root)) throw IOException("bad path in zip: ${e.name}")
+            if (e.isDirectory) {
+                file.mkdirs()
+            } else {
+                file.parentFile!!.mkdirs()
+                file.outputStream().use { zip.copyTo(it) }
+            }
+        }
+    }
+}
+
+private fun notification(context: Context, text: String, open: Class<*>): Notification {
+    context.getSystemService(NotificationManager::class.java)
+        .createNotificationChannel(NotificationChannel("work", t("Gra i pobieranie", "Game and downloads"), NotificationManager.IMPORTANCE_LOW))
+    return Notification.Builder(context, "work").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("SlashClient").setContentText(text).setOngoing(true)
+        .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, open), PendingIntent.FLAG_IMMUTABLE)).build()
+}
+
+/** Keeps the download going with the screen off. */
+class InstallService : Service() {
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val n = notification(this, t("Pobieranie Minecrafta", "Downloading Minecraft"), MainActivity::class.java)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, n)
+        if (Install.state.value is Install.State.Working) return START_NOT_STICKY
+        Install.state.value = Install.State.Working(0, 0)
+        Thread {
+            Install.state.value = try {
+                Install.run(this)
+                Install.State.Ready
+            } catch (e: Problem) {
+                Install.State.Failed(e.message!!)
+            } catch (e: Throwable) {
+                android.util.Log.w("SlashClient", "install", e)
+                Install.State.Failed(t("Pobieranie przerwane. Sprawdź internet i dotknij Graj, a ruszy od tego miejsca.", "The download stopped. Check your connection and tap Play to go on."))
+            }
+            stopSelf()
+        }.start()
+        return START_NOT_STICKY
+    }
+}
+
+/** Keeps the game (and its server connection) alive for a few minutes after the player leaves it. */
+class GameService : Service() {
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val n = notification(this, t("Gra działa", "The game is running"), GameActivity::class.java)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(2, n)
+        return START_NOT_STICKY
+    }
+}

@@ -1,0 +1,196 @@
+package pl.slashclient.launcher
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.json.JSONObject
+
+/** The player's choices in this app. The game's own process reads them when it starts. */
+class Settings(private val context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun totalMemory() = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
+
+    // a phone sold with 6 GB reports a little less
+    var memory: Int
+        get() = prefs.getInt("memory", if (totalMemory() <= 6L shl 30) 1536 else 2048)
+        set(v) = prefs.edit().putInt("memory", v).apply()
+    var resolution: Int
+        get() = prefs.getInt("resolution", 100)
+        set(v) = prefs.edit().putInt("resolution", v).apply()
+    var look: Int
+        get() = prefs.getInt("look", 100)
+        set(v) = prefs.edit().putInt("look", v).apply()
+    var vibration: Boolean
+        get() = prefs.getBoolean("vibration", true)
+        set(v) = prefs.edit().putBoolean("vibration", v).apply()
+    var opacity: Int
+        get() = prefs.getInt("opacity", 60)
+        set(v) = prefs.edit().putInt("opacity", v).apply()
+    var buttons: String?
+        get() = prefs.getString("buttons", null)
+        set(v) = prefs.edit().putString("buttons", v).apply()
+    var seenExit: Long
+        get() = prefs.getLong("seenExit", 0)
+        set(v) = prefs.edit().putLong("seenExit", v).apply()
+
+    /** The game's own limit, so a change made in the game stays. */
+    var fps: Int
+        get() = Options.read(optionsFile())["maxFps"]?.toIntOrNull() ?: 60
+        set(v) = Options.change(optionsFile(), mapOf("maxFps" to "$v"))
+
+    fun optionsFile() = File(Install.gameDir(context), "options.txt")
+}
+
+/** The game's options.txt: `name:value` lines, of which only the named ones are touched. */
+object Options {
+    fun read(file: File): Map<String, String> = if (!file.exists()) emptyMap() else
+        file.readLines().filter { ':' in it }.associate { it.substringBefore(':') to it.substringAfter(':') }
+
+    fun change(file: File, values: Map<String, String>) {
+        val lines = (if (file.exists()) file.readLines() else emptyList()).filter { it.substringBefore(':') !in values }
+        file.parentFile!!.mkdirs()
+        val part = File(file.path + ".part")
+        part.writeText((lines + values.map { "${it.key}:${it.value}" }).joinToString("\n", postfix = "\n"))
+        part.replace(file)
+    }
+
+    fun beforeStart(file: File, polish: Boolean) {
+        val first = mapOf(
+            "maxFps" to "60", "renderDistance" to "8", "onboardAccessibility" to "false", "tutorialStep" to "none",
+            "lang" to if (polish) "pl_pl" else "en_us",
+        ) - read(file).keys
+        // after an unclean end the game would switch itself to OpenGL, which it cannot use here
+        change(file, first + mapOf("preferredGraphicsBackend" to "\"vulkan\"", "startedCleanly" to "true"))
+    }
+}
+
+object Game {
+    /** Vulkan parts Minecraft needs and this phone lacks, separated by spaces; empty when it has all. */
+    fun lacks(): String {
+        System.loadLibrary("slashgame")
+        return missingVulkan()
+    }
+
+    @JvmStatic
+    private external fun missingVulkan(): String
+
+    /** In the game's process: its focused text field as top * 65536 + height, or -1 without one. */
+    @JvmStatic
+    external fun textField(): Int
+
+    /** Before the mod's first start: its keyboard and clicks modules make no sense on a phone and sit under our buttons. */
+    fun firstHud(dir: File) {
+        val file = File(dir, "config/slashclient-hud.json")
+        if (file.exists()) return
+        file.parentFile!!.mkdirs()
+        fun off(ay: Double, dy: Int) = JSONObject().put("enabled", false).put("ax", 0.0).put("ay", ay).put("dx", 2).put("dy", dy).put("scale", 1.0)
+        file.writeText(JSONObject().put("modules", JSONObject().put("keystrokes", off(.5, 20)).put("cps", off(.0, 32))).toString())
+    }
+
+    fun running(context: Context) = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName.endsWith(":game") }
+
+    fun log(context: Context) = File(context.filesDir, "game-log.txt")
+
+    /** What native/game.cpp takes: log file, Java home, working folder, main class, Java's options, "--", the game's arguments. */
+    fun arguments(context: Context, account: Account, width: Int, height: Int, dns: File): Array<String> {
+        val dir = Install.gameDir(context)
+        val libs = context.applicationInfo.nativeLibraryDir
+        val launch = JSONObject(context.assets.open("launch.json").bufferedReader().readText())
+        val jars = launch.getJSONArray("classpath")
+        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:") { "$dir/${jars.getString(it)}" }
+        return arrayOf(
+            log(context).path, Install.javaDir(context).path, dir.path, "pl/slashclient/boot/Main",
+            "-Djava.class.path=$classpath",
+            "-Dslash.main=" + launch.getString("mainClass"),
+            "-Dslash.dns=$dns",
+            "-Xmx${Settings(context).memory}M",
+            "-XX:StackShadowPages=32",
+            "--enable-native-access=ALL-UNNAMED",
+            "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+            "-Djava.io.tmpdir=${context.cacheDir}",
+            "-Djava.awt.headless=true",
+            "-Djava.library.path=$libs",
+            "-Dorg.lwjgl.librarypath=$libs",
+            "-Dorg.lwjgl.vulkan.libname=libslashvulkan.so",
+            // the game checks that some OpenGL can be loaded, even when it draws with Vulkan
+            "-Dorg.lwjgl.egl.libname=libEGL.so",
+            // the phone's own allocator, instead of one more library to build
+            "-Dorg.lwjgl.system.allocator=system",
+            "-Djna.boot.library.path=$libs",
+            "-Djna.nosys=true",
+            "-DFabricMcEmu=net.minecraft.client.main.Main",
+            "-Dminecraft.launcher.brand=SlashClient",
+            "--",
+            // without the real size the game assumes 854x480 and puts every touch in the wrong place
+            "--width", "$width", "--height", "$height",
+            "--username", account.name, "--uuid", account.uuid.replace("-", ""), "--accessToken", account.token,
+            "--xuid", account.xuid, "--clientId", Accounts.CLIENT_ID,
+            "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", "$dir/assets",
+            "--assetIndex", launch.getString("assetIndex"), "--versionType", "release",
+        )
+    }
+
+    enum class End { CRASH, SYSTEM }
+
+    /** How the last game ended, when the player should hear about it; each end is told once. */
+    fun lastEnd(context: Context): End? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val settings = Settings(context)
+        val last = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10)
+            .firstOrNull { it.processName.endsWith(":game") } ?: return null
+        if (last.timestamp <= settings.seenExit) return null
+        settings.seenExit = last.timestamp
+        return when (last.reason) {
+            ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> End.CRASH
+            ApplicationExitInfo.REASON_EXIT_SELF -> if (last.status != 0) End.CRASH else null
+            ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_SIGNALED, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> End.SYSTEM
+            else -> null
+        }
+    }
+
+    /** Session tokens must not leave the phone with a shared log. */
+    fun clean(log: String) = log.replace(Regex("eyJ[\\w-]+\\.[\\w.-]+"), "[token]").replace(Regex("(?i)(accessToken[\"'=:, ]+)[^\\s,\"']+"), "$1[token]")
+}
+
+/** The player's worlds as zip files, to keep or to move to a PC and back. */
+object Worlds {
+    fun dir(context: Context) = File(Install.gameDir(context), "saves")
+
+    fun list(context: Context): List<File> =
+        dir(context).listFiles { f -> File(f, "level.dat").exists() }.orEmpty().sortedByDescending { File(it, "level.dat").lastModified() }
+
+    fun export(world: File, to: OutputStream) = ZipOutputStream(to.buffered()).use { zip ->
+        world.walkTopDown().filter { it.isFile && it.name != "session.lock" }.forEach { f ->
+            zip.putNextEntry(ZipEntry(world.name + "/" + f.relativeTo(world).invariantSeparatorsPath))
+            f.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+        }
+    }
+
+    /** Adds the world from a zip under a free name; a world already here is never written over. Returns the name. */
+    fun import(saves: File, open: () -> InputStream): String {
+        val level = java.util.zip.ZipInputStream(open().buffered()).use { zip ->
+            generateSequence { zip.nextEntry }.map { it.name.replace('\\', '/') }.filter { it == "level.dat" || it.endsWith("/level.dat") }.minByOrNull { it.length }
+        } ?: throw Problem(t("W tym pliku nie ma świata Minecrafta.", "There is no Minecraft world in this file."))
+        val prefix = level.removeSuffix("level.dat")
+        val wanted = prefix.trimEnd('/').substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_").trim('.', ' ').ifEmpty { t("Świat", "World") }
+        val name = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted ($it)" }.first { !File(saves, it).exists() }
+        val part = File(saves.parentFile, "world.part")
+        part.deleteRecursively()
+        try {
+            unzip(open(), part) { n -> n.replace('\\', '/').let { if (it.startsWith(prefix) && it != prefix) it.removePrefix(prefix) else null } }
+            saves.mkdirs()
+            if (!part.renameTo(File(saves, name))) throw IOException("world not moved")
+        } finally {
+            part.deleteRecursively()
+        }
+        return name
+    }
+}

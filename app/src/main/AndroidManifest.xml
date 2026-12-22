@@ -1,18 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <application android:label="SlashClient (próba)" android:allowBackup="false" android:hasFragileUserData="true"
-        android:largeHeap="true" android:enableOnBackInvokedCallback="false" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+    <application android:label="SlashClient" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:hasFragileUserData="true"
+        android:largeHeap="true" android:enableOnBackInvokedCallback="false" android:theme="@style/App">
         <meta-data android:name="SDL_ENV.SDL_ORIENTATIONS" android:value="LandscapeLeft LandscapeRight" />
-        <activity android:name=".GameActivity" android:exported="true" android:launchMode="singleInstance"
-            android:alwaysRetainTaskState="true" android:screenOrientation="sensorLandscape"
-            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
+        <!-- the game goes on when the player looks at another app, so a server does not drop them at once -->
+        <meta-data android:name="SDL_ENV.SDL_ANDROID_BLOCK_ON_PAUSE" android:value="0" />
+        <!-- TouchControls decides when the keyboard comes: by itself it would cover every screen with a text field -->
+        <meta-data android:name="SDL_ENV.SDL_ENABLE_SCREEN_KEYBOARD" android:value="0" />
+        <!-- Survives turning the phone: leaving the game turns the screen, and the crash message or a login code must stay -->
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".EditorActivity" android:exported="false" android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <activity android:name=".GameActivity" android:exported="false" android:process=":game" android:launchMode="singleInstance"
+            android:alwaysRetainTaskState="true" android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+        <service android:name=".InstallService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".GameService" android:exported="false" android:process=":game" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the running game connected to its server while the player is in another app" />
+        </service>
     </application>
 </manifest>

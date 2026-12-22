@@ -1,0 +1,99 @@
+package pl.slashclient.launcher
+
+import android.content.Intent
+import android.graphics.Point
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewGroup
+import java.io.File
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import org.libsdl.app.SDLActivity
+import org.libsdl.app.SDLSurface
+
+/** Minecraft on screen. Runs in its own process (":game"): the game's Java can start only once in a process. */
+class GameActivity : SDLActivity() {
+    private lateinit var controls: TouchControls
+    private lateinit var launch: Array<String>
+    private val dns by lazy { File(cacheDir, "dns") }
+    private val later = Handler(Looper.getMainLooper())
+    // Android then freezes the game, and a server drops the player as after a lost connection
+    private val stopWaiting = Runnable { stopService(Intent(this, GameService::class.java)) }
+
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onLinkPropertiesChanged(network: Network, link: LinkProperties) = writeDns(link)
+    }
+
+    override fun onCreate(state: Bundle?) {
+        val settings = Settings(this)
+        val screen = Point().also { @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealSize(it) }
+        val scale = settings.resolution / 100f
+        val w = (max(screen.x, screen.y) * scale).roundToInt()
+        val h = (min(screen.x, screen.y) * scale).roundToInt()
+        Options.beforeStart(settings.optionsFile(), Locale.getDefault().language == "pl")
+        Game.firstHud(Install.gameDir(this))
+        val net = getSystemService(ConnectivityManager::class.java)
+        writeDns(net.getLinkProperties(net.activeNetwork))
+        net.registerDefaultNetworkCallback(network)
+        launch = Game.arguments(this, Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0), w, h, dns)
+        SDLSurface.scale = scale
+        super.onCreate(state)
+        controls = TouchControls(this, scale)
+        addContentView(controls, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** native/boot's Java reads it for every server lookup. Link-local servers need a network name Java does not know. */
+    private fun writeDns(link: LinkProperties?) {
+        dns.writeText(link?.dnsServers.orEmpty().filter { !it.isLinkLocalAddress }.joinToString("\n") { it.hostAddress!! })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        later.removeCallbacks(stopWaiting)
+        startForegroundService(Intent(this, GameService::class.java))
+    }
+
+    override fun onPause() {
+        controls.letGo()
+        later.postDelayed(stopWaiting, 5 * 60_000L)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        stopService(Intent(this, GameService::class.java))
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
+        super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            controls.away = true
+            return super.dispatchTouchEvent(e)
+        }
+        controls.touch(e)
+        return true
+    }
+
+    /** Back works like Escape instead of throwing the player out of the game. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.device?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true) controls.away = true
+        if (e.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN) onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE) else onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE)
+        return true
+    }
+
+    override fun getLibraries() = arrayOf("c++_shared", "SDL3", "slashgame")
+    override fun getArguments() = launch
+
+    /** The game's window counts as resizable, for which SDL would allow portrait: keep the manifest's landscape. */
+    override fun setOrientationBis(w: Int, h: Int, resizable: Boolean, hint: String?) {}
+}
