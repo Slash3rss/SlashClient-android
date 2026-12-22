@@ -16,7 +16,7 @@
         <!-- TouchControls decides when the keyboard comes: by itself it would cover every screen with a text field -->
         <meta-data android:name="SDL_ENV.SDL_ENABLE_SCREEN_KEYBOARD" android:value="0" />
         <!-- Survives turning the phone: leaving the game turns the screen, and the crash message or a login code must stay -->
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
