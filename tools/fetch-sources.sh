@@ -1,0 +1,16 @@
+#!/bin/bash
+# Downloads the library sources (exact versions of the trial) and the Android Java.
+set -e; cd "$(dirname "$0")/.."; mkdir -p third_party downloads
+get() { [ -d third_party/$1 ] || { git init -q third_party/$1; git -C third_party/$1 remote add origin $2; git -C third_party/$1 fetch -q --depth 1 origin $3; git -C third_party/$1 checkout -q FETCH_HEAD; }; }
+get SDL https://github.com/libsdl-org/SDL 4efb4a0d95e8187a77f2574d197e6843e483c5bf
+get SPIRV-Cross https://github.com/KhronosGroup/SPIRV-Cross 41c2648c7d1d45b9c97922af2f6ad75e26802c29
+get freetype https://github.com/freetype/freetype d23519ac7554609760987cd1731b19795758fb82
+get libffi https://github.com/libffi/libffi 720d8f0c4f3f9b22135ab766c47fb5769cfcd41f
+get lwjgl3 https://github.com/LWJGL/lwjgl3 30fac9b95f99cda97312232be25ba55297bf9951
+get openal-soft https://github.com/kcat/openal-soft dc7d7054a5b4f3bec1dc23a42fd616a0847af948
+get shaderc https://github.com/google/shaderc 159cccb8c9cd6df56050da7c9c8b205c51c878ed
+(cd third_party/shaderc && python utils/git-sync-deps)
+for a in arm64 x86_64; do gh release download download_jre25 -R AngelAuraMC/angelauramc-openjdk-build -p jre25-android-$a.tar.xz -D downloads --clobber; done
+echo "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37 downloads/jre25-android-arm64.tar.xz
+7fca862ee1b2d5fe23cd9c9c3d9b7ad3c241947ad1a6cc9464ef2e674867105d downloads/jre25-android-x86_64.tar.xz" | sha256sum -c
+[ -f downloads/jna.aar ] || curl -fsSL -o downloads/jna.aar https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.aar

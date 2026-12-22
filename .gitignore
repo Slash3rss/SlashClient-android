@@ -1,0 +1,8 @@
+build/
+.gradle/
+downloads/
+third_party/
+local.properties
+app/src/main/jniLibs/
+avd/
+app/src/debug/jniLibs/
