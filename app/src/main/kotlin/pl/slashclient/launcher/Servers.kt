@@ -30,9 +30,9 @@ class Server(j: JSONObject) {
     val ip = j.text("ip")
     val name = j.text("customName").ifEmpty { j.text("name") }.ifEmpty { ip }
     val description = j.text("customDescription").ifEmpty { j.text("description") }
-    val motd = j.optJSONArray("motdClean").strings().joinToString("\n") { it.trim() }
-    val modes = j.optJSONArray("modes").strings()
-    val versions = j.optJSONArray("versions").strings()
+    val motd = j.optJSONArray("motdClean").words().joinToString("\n") { it.trim() }
+    val modes = j.optJSONArray("modes").words()
+    val versions = j.optJSONArray("versions").words()
     val votes = j.optInt("votes")
     val online = j.optBoolean("online")
     val players = j.optInt("playersOnline")
@@ -54,7 +54,7 @@ object Servers {
     const val API = "https://api.slash3rss.dev"
     private const val MINUTE = 60_000L
 
-    fun list(cache: File): List<Server> = WebText.json { JSONArray(WebText.get(cache, "$API/servers", MINUTE)).objects().map(::Server).filter(::fine).distinctBy { it.id } }
+    fun list(cache: File): List<Server> = WebText.json { JSONArray(WebText.get(cache, "$API/servers", MINUTE)).rows().map(::Server).filter(::fine).distinctBy { it.id } }
 
     /** Its address goes to the game as it is, so it must be one. */
     private fun fine(s: Server) = s.id.matches(Regex("[\\w.:-]{1,100}")) && s.ip.matches(Regex("[\\p{L}\\p{N}][\\p{L}\\p{N}._-]{0,252}(:\\d{1,5})?"))
@@ -63,11 +63,11 @@ object Servers {
 
     /** When and how many players there were, over the last 30 days, the oldest first. */
     fun history(cache: File, id: String): List<Pair<Long, Int>> = WebText.json {
-        JSONArray(WebText.get(cache, "$API/servers/$id/history", MINUTE)).objects().mapNotNull { h -> time(h.text("timestamp"))?.let { it to h.optInt("playersOnline") } }.sortedBy { it.first }
+        JSONArray(WebText.get(cache, "$API/servers/$id/history", MINUTE)).rows().mapNotNull { h -> time(h.text("timestamp"))?.let { it to h.optInt("playersOnline") } }.sortedBy { it.first }
     }
 
     fun reviews(cache: File, id: String): List<Review> = WebText.json {
-        JSONArray(WebText.get(cache, "$API/servers/$id/reviews", MINUTE)).objects().take(50).map { r ->
+        JSONArray(WebText.get(cache, "$API/servers/$id/reviews", MINUTE)).rows().take(50).map { r ->
             val who = r.optJSONObject("user") ?: r
             val discord = who.text("discordId")
             val avatar = who.text("avatar")

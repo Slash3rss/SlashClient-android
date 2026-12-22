@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -121,6 +121,10 @@ class MainActivity : ComponentActivity() {
     /** Something from work() is going on. */
     internal var working by mutableStateOf(false)
     internal var signIn: Job? = null
+    /** Friends and chats; null for the moment it takes to read what is kept of them. */
+    internal var social by mutableStateOf<Social?>(null)
+    /** The conversation on screen: a friend's or a group's id, and whether it is a group. */
+    internal var chat by mutableStateOf<Pair<String, Boolean>?>(null)
     /** The player tapped Play and waits: the game starts by itself after the download. */
     internal var playNext = false
     /** Where the game is to go right after it starts (LastPlace.arguments); empty for its own menu. */
@@ -131,6 +135,7 @@ class MainActivity : ComponentActivity() {
         // the screen is always dark, also on a phone in light mode
         SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
         chosen = Profiles.current(this)
+        startSocial()
         lifecycleScope.launch(Dispatchers.IO) {
             val saved = Accounts.saved(this@MainActivity)
             val r = Install.ready(this@MainActivity, profile)
@@ -353,7 +358,11 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun back() {
-        screen = if (screen in setOf(Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE)) Screen.SETTINGS else Screen.HOME
+        screen = when (screen) {
+            Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> Screen.SETTINGS
+            Screen.CHAT, Screen.ACCOUNT -> Screen.FRIENDS
+            else -> Screen.HOME
+        }
     }
 
     @Composable
@@ -372,6 +381,9 @@ class MainActivity : ComponentActivity() {
         Screen.STORAGE -> StoragePage()
         Screen.SERVERS -> ServersPage()
         Screen.READ -> ReadPage()
+        Screen.FRIENDS -> FriendsPage()
+        Screen.CHAT -> ChatPage()
+        Screen.ACCOUNT -> AccountPage()
     }
 
     @Composable
@@ -385,11 +397,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Everything the launcher has besides Play: its sign, its name, where it leads. */
+    @Composable
     private fun tabs(): List<Triple<String, String, () -> Unit>> = listOf(
         Triple(Icon.PROFILES, t("Profile", "Profiles")) { screen = Screen.PROFILES },
         Triple(Icon.MODS, t("Mody", "Mods")) { screen = Screen.MODS },
         Triple(Icon.SERVERS, t("Serwery", "Servers")) { screen = Screen.SERVERS },
-        Triple(Icon.FRIENDS, t("Znajomi", "Friends")) { open("https://slashclient.pl/app/") },
+        Triple(Icon.FRIENDS, t("Znajomi", "Friends") + (social?.state?.collectAsState()?.value?.unread?.takeIf { it > 0 }?.let { " ($it)" } ?: "")) { screen = Screen.FRIENDS },
         Triple(Icon.WORLDS, t("Światy", "Worlds")) { screen = Screen.WORLDS },
         Triple(Icon.GALLERY, t("Galeria", "Gallery")) { screen = Screen.GALLERY },
         Triple(Icon.SKIN, "Skin") { screen = Screen.SKIN },
@@ -409,6 +422,7 @@ class MainActivity : ComponentActivity() {
         Screen.SERVERS -> icon == Icon.SERVERS
         Screen.READ -> icon == Icon.READ
         Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> icon == Icon.SETTINGS
+        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT -> icon == Icon.FRIENDS
         Screen.HOME, Screen.ACCOUNTS -> false
     }
 
@@ -594,7 +608,11 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun removeAccount(a: Account) {
-        if (!starting) work(null, always = true, after = ::readAccounts) { Accounts.remove(this, a.uuid) }
+        if (!starting) work(null, always = true, after = ::readAccounts) {
+            Accounts.remove(this, a.uuid)
+            // the chats belong to whoever signed in, not to the phone
+            social?.let { if (Accounts.load(this) == null && it.state.value.signedIn) it.signOut() }
+        }
     }
 
     @Composable
@@ -664,6 +682,11 @@ class MainActivity : ComponentActivity() {
         Item(Icon.USER, t("Konta Microsoft", "Microsoft accounts"), accounts.joinToString { it.name }.ifEmpty { t("Brak konta", "No account") }) { screen = Screen.ACCOUNTS }
         Item(Icon.CONSOLE, t("Konsola", "Console"), t("Log ostatniej gry: szukaj w nim albo go udostępnij", "The last game's log: search it or share it")) { screen = Screen.CONSOLE }
         Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }
+        Card {
+            var notes by remember { mutableStateOf(s.chatNotes) }
+            Heading(Icon.FRIENDS, t("Znajomi", "Friends"))
+            Toggle(t("Powiadomienia o wiadomościach i zaproszeniach", "Notifications about messages and invitations"), notes) { notes = it; s.chatNotes = it }
+        }
         Item(Icon.LICENCES, t("Licencje", "Licences"), t("Otwarte oprogramowanie, z którego korzystamy", "Open source software we use")) { screen = Screen.LICENCES }
     }
 

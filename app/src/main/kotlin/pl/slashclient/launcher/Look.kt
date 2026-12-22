@@ -98,6 +98,16 @@ object Icon {
     const val WEB = "\uf0ac"
     const val CHAT = "\uf086"
     const val LIST = "\uf03a"
+    const val INVITE = "\uf234"
+    const val GROUP = "\uf0c0"
+    const val CLAN = "\uf3ed"
+    const val CLOSE = "\uf00d"
+    const val BLOCK = "\uf05e"
+    const val MUTED = "\uf1f6"
+    const val MORE = "\uf142"
+    const val SEND = "\uf1d8"
+    const val PICTURE = "\uf03e"
+    const val KEY = "\uf084"
 }
 
 @Composable

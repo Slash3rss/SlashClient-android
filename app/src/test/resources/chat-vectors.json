@@ -1,0 +1,44 @@
+{
+ "ala": {
+  "device": "c60572a31468d9e89632c683",
+  "publicKey": "MCowBQYDK2VuAyEAsRlFXq9JDes7blxjO39rMuwkDAKvr5UzAcduO1G1byk=",
+  "privateKey": "MC4CAQAwBQYDK2VuBCIEIKjXeoGcBG4GPwOmllDuKsmYHpwV+R30CuE7iF4BAndp"
+ },
+ "ola": {
+  "device": "ec42be156239339ef701ab97",
+  "publicKey": "MCowBQYDK2VuAyEACHRzKotScwFVcO+ptYFxO5QooCbJ1abF9UIVVGIazSU=",
+  "privateKey": "MC4CAQAwBQYDK2VuBCIEINi4BDw+UNq6zrTDUldl2maBjg9MrMWGdlznbzon87VV"
+ },
+ "other": {
+  "device": "6320d31ba890275ba6373d19",
+  "publicKey": "MCowBQYDK2VuAyEAxKcFoN7Yp/x/ANxr6kuDhyIAGBI3fIPvOgJPgsQxRWM=",
+  "privateKey": "MC4CAQAwBQYDK2VuBCIEIFjTfmjPYEeYlBBoeOwp2bUi6q/T3o3N4+b18SAnb5JW"
+ },
+ "text": "Zażółć gęślą jaźń 🎮 \"a/b\"\n</x>",
+ "aad": "u1|u2",
+ "sealed": "e2e1:eyJmcm9tIjoiYzYwNTcyYTMxNDY4ZDllODk2MzJjNjgzIiwicHViIjoiTUNvd0JRWURLMlZ1QXlFQXNSbEZYcTlKRGVzN2JseGpPMzlyTXV3a0RBS3ZyNVV6QWNkdU8xRzFieWs9IiwiaXYiOiI0UExTc1U2Q3lJajllUC9mIiwiY3QiOiJYWGZveDhodlJ1Y3piU0lLRzJ3ZmNyaG40cDUwTUlSYWtkRHRrdjRxbnBqOXp5c3BLQnl4QUZaVTV6eU15dTdNR045YVB3WlZsMlBaY2c9PSIsImtleXMiOnsiZWM0MmJlMTU2MjM5MzM5ZWY3MDFhYjk3Ijp7Iml2IjoiWmtJSko0dHZheTZMTUxZdiIsImN0IjoiZktnR0hYNzRJSXJmZkhDUkZUT2NubzdNVXBCQkN1ZFFDMk5pbnJCWVA5ZW12YXNYaXl3OTlSVXVSdmFIMVBSYiJ9LCJjNjA1NzJhMzE0NjhkOWU4OTYzMmM2ODMiOnsiaXYiOiJXY2pMbU1IVEpTMCtUSFUrIiwiY3QiOiJLZWRybEwza2JLZWM3bEZTMFluTGVhaVFmUnpEWHc3WVlITmZsWFBXN1A3bEtkM3Y0dFpncm1abHAwQkYzRzRNIn19fQ==",
+ "key": "htjtinkU74BH6Q26dgEgxWbQHEBtOngQG9/faq7wKDU=",
+ "extra": {
+  "by": "c60572a31468d9e89632c683",
+  "pub": "MCowBQYDK2VuAyEAsRlFXq9JDes7blxjO39rMuwkDAKvr5UzAcduO1G1byk=",
+  "iv": "y1hC5EZjCZ49sNFs",
+  "ct": "LwatHmDcwRkHRFy38ALb6yJzH8SPTZc+Km21UTa4XThh6mvek3Oe+FY5/YjG5ovC"
+ },
+ "fingerprint": "C794 18A1 34F5 5D41",
+ "imageText": "{\"v\":1,\"key\":\"OSAewSB23UUde2PPXYVV3QC86yFJCjluk6pMPTwEgio=\",\"iv\":\"47OrAR5CDXKttG8q\",\"type\":\"image/jpeg\",\"w\":640,\"h\":480}",
+ "blob": "TZRczo3alaC4JUK7CdPOCFFaFfSoaAtXHMWiFHpPA703",
+ "picture": "bm90IHJlYWxseSBhIGpwZWc=",
+ "password": "Zażółć ﬁ 2026",
+ "account": "u1",
+ "backup": "{\"v\":1,\"kdf\":\"scrypt\",\"N\":131072,\"r\":8,\"p\":1,\"salt\":\"6P+43QFGBq3xDqoew7tm7Q==\",\"device\":\"c60572a31468d9e89632c683\",\"iv\":\"Q9/LvbCtCh4psWba\",\"ct\":\"qEaNxNJLMS0n0f4IUfmWXNlqY/ezro7JUlO/gvmRdu7IOBthi8x0RHbyPu29G7uxuC+qUSILeqSRBqnJr7GLyzMtEGx0VXLW9YTdCI2l3nZnv3q8bRmN4Sw/ZDOowwKyXPB3INhVAfhsu7h/zyp7jjq8wZN8SmdcuA6/+TKeVLg1uToSU5xVGjBUxWPrCxU2OcPa+z9xAxs28bTEIVHf3YXdTfTaipyibEZiCQ==\"}",
+ "passwords": {
+  "krótkie1": "too_short",
+  "zażółćgęśl": "too_simple",
+  "zażółćgęśl1": "",
+  "aaaaaaaaaaaaaaaa": "too_simple",
+  "Minecraft-123": "too_common",
+  "pełne zdanie bez cyfr": "",
+  "abcdefghij": "too_simple",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "too_long"
+ }
+}

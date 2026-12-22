@@ -52,6 +52,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -66,9 +69,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun MainActivity.Field(value: String, label: String, modifier: Modifier = Modifier, onDone: () -> Unit = {}, change: (String) -> Unit) = OutlinedTextField(
-    value, change, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, shape = RoundedCornerShape(10.dp),
-    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { onDone(); defaultKeyboardAction(ImeAction.Done) },
+internal fun MainActivity.Field(value: String, label: String, modifier: Modifier = Modifier, onDone: () -> Unit = {}, lines: Int = 1, secret: Boolean = false, change: (String) -> Unit) = OutlinedTextField(
+    value, change, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, maxLines = lines, shape = RoundedCornerShape(10.dp),
+    visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+    keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default), keyboardActions = KeyboardActions { onDone(); defaultKeyboardAction(ImeAction.Done) },
     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = look.accent, unfocusedBorderColor = GlassEdge, focusedContainerColor = Well, unfocusedContainerColor = Well, focusedLabelColor = look.light, unfocusedLabelColor = Muted, cursorColor = look.light),
 )
 

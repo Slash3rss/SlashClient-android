@@ -42,6 +42,10 @@ class Settings(private val context: Context) {
     var buttons: String?
         get() = prefs.getString("buttons", null)
         set(v) = prefs.edit().putString("buttons", v).apply()
+    /** Notifications about messages and invitations from friends. */
+    var chatNotes: Boolean
+        get() = prefs.getBoolean("chatNotes", true)
+        set(v) = prefs.edit().putBoolean("chatNotes", v).apply()
     var seenExit: Long
         get() = prefs.getLong("seenExit", 0)
         set(v) = prefs.edit().putLong("seenExit", v).apply()

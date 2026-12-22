@@ -72,8 +72,8 @@ object WebText {
     }
 }
 
-internal fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
-internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }.filter { it.isNotEmpty() }
+internal fun JSONArray?.rows(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 until length()).map { optString(it) }.filter { it.isNotEmpty() }
 /** Text of a field; org.json would write a missing one as "null". */
 internal fun JSONObject.text(name: String) = if (isNull(name)) "" else optString(name)
 
@@ -92,7 +92,7 @@ object News {
     private val site = Article.Site(MOJANG, { null }, { it.host == "launchercontent.mojang.com" })
 
     fun minecraft(cache: File): List<Story> = WebText.json {
-        JSONObject(WebText.get(cache, "$MOJANG/v2/javaPatchNotes.json", 30 * MINUTE)).getJSONArray("entries").objects().map { e ->
+        JSONObject(WebText.get(cache, "$MOJANG/v2/javaPatchNotes.json", 30 * MINUTE)).getJSONArray("entries").rows().map { e ->
             Story(
                 e.text("title"), e.text("version"), e.text("type") == "release", e.text("date"), e.optJSONObject("image")?.text("url")?.let(site::picture),
                 e.text("contentPath").takeIf { it.matches(Regex("[\\w\\-/.]+\\.json")) && ".." !in it },
@@ -107,7 +107,7 @@ object News {
     /** SlashClient's releases, the newest first, and whether there are older ones than these. */
     fun ours(cache: File, before: String?): Pair<List<Release>, Boolean> = WebText.json {
         val j = JSONObject(WebText.get(cache, "$SLASH/v1/changelog?limit=20&lang=$lang" + if (before != null) "&before=${WebText.enc(before)}" else "", 10 * MINUTE))
-        j.optJSONArray("releases").objects().map { Release(it.text("version"), it.text("date"), it.text("title"), it.text("notes")) } to j.optBoolean("more")
+        j.optJSONArray("releases").rows().map { Release(it.text("version"), it.text("date"), it.text("title"), it.text("notes")) } to j.optBoolean("more")
     }
 
     fun notes(r: Release) = Article.read(Article.markdown(r.notes), site)
@@ -134,28 +134,28 @@ enum class Wiki(val title: String, private val site: Article.Site, private val b
     /** What to read before searching for anything: the wiki's list of pages, or a few ideas from a wiki too big for one. */
     fun contents(cache: File): List<Pair<String, List<Hit>>> = WebText.json {
         when (this) {
-            SLASHCLIENT -> index(cache).map { s -> s.text("title") to s.optJSONArray("pages").objects().map { Hit(it.text("slug"), it.text("title"), it.text("description")) } }
+            SLASHCLIENT -> index(cache).map { s -> s.text("title") to s.optJSONArray("pages").rows().map { Hit(it.text("slug"), it.text("title"), it.text("description")) } }
             POLISH -> listOf(t("Na przykład", "For example") to listOf("Stół rzemieślniczy", "Creeper", "Diament", "Zaklinanie", "Mikstury", "Osadnik", "Redstone").map { Hit(it, it) })
             ENGLISH -> listOf(t("Na przykład", "For example") to listOf("Crafting Table", "Creeper", "Diamond", "Enchanting", "Brewing", "Villager", "Netherite Ingot", "Redstone Dust").map { Hit(it, it) })
             SKYUP -> menu(WebText.get(cache, base, KEEP)).ifEmpty { throw IOException("no list of pages") }
         }
     }
 
-    private fun index(cache: File) = JSONObject(WebText.get(cache, "$base?lang=$lang", 5 * MINUTE)).optJSONArray("sections").objects()
+    private fun index(cache: File) = JSONObject(WebText.get(cache, "$base?lang=$lang", 5 * MINUTE)).optJSONArray("sections").rows()
 
     fun search(cache: File, text: String): List<Hit> = WebText.json {
         val q = text.trim().replace(Regex("\\s+"), " ").take(100)
         when {
             q.isEmpty() -> emptyList()
-            this == SLASHCLIENT -> best(index(cache).flatMap { it.optJSONArray("pages").objects() }, q)
+            this == SLASHCLIENT -> best(index(cache).flatMap { it.optJSONArray("pages").rows() }, q)
             this == SKYUP -> if (q.length < 3) emptyList() else found(WebText.get(cache, query("type" to "search", "part" to "content", "search" to q), KEEP), q)
             else -> {
                 val e = WebText.enc(q)
                 // the Polish wiki has no pictures for a list
                 val pictures = if (this == ENGLISH) "&generator=search&gsrsearch=$e&gsrnamespace=0&gsrlimit=20&prop=pageimages&piprop=thumbnail&pithumbsize=64" else ""
                 val r = JSONObject(WebText.get(cache, "$base/api.php?format=json&formatversion=2&action=query&list=search&srsearch=$e&srnamespace=0&srlimit=20&srprop=snippet$pictures", KEEP)).optJSONObject("query") ?: JSONObject()
-                val thumbs = r.optJSONArray("pages").objects().associate { it.text("title") to it.optJSONObject("thumbnail")?.text("source")?.let(site::picture) }
-                r.optJSONArray("search").objects().map { Hit(it.text("title"), it.text("title"), Article.plain(it.text("snippet")), thumbs[it.text("title")]) }
+                val thumbs = r.optJSONArray("pages").rows().associate { it.text("title") to it.optJSONObject("thumbnail")?.text("source")?.let(site::picture) }
+                r.optJSONArray("search").rows().map { Hit(it.text("title"), it.text("title"), Article.plain(it.text("snippet")), thumbs[it.text("title")]) }
             }
         }
     }
@@ -220,7 +220,7 @@ enum class Wiki(val title: String, private val site: Article.Site, private val b
     internal fun best(pages: List<JSONObject>, q: String): List<Hit> {
         val words = fold(q).split(' ').filter { it.isNotEmpty() }.take(8)
         return pages.map { p ->
-            val parts = listOf(fold(p.text("title")) to 10, fold(p.text("description")) to 4, fold(p.optJSONArray("headings").strings().joinToString(" ")) to 2, p.text("slug") to 1)
+            val parts = listOf(fold(p.text("title")) to 10, fold(p.text("description")) to 4, fold(p.optJSONArray("headings").words().joinToString(" ")) to 2, p.text("slug") to 1)
             val scores = words.map { w -> parts.sumOf { (text, worth) -> if (w in text) worth else 0 } }
             p to if (scores.any { it == 0 }) 0 else scores.sum()
         }.filter { it.second > 0 }.sortedByDescending { it.second }.map { (p, _) -> Hit(p.text("slug"), p.text("title"), p.text("description")) }
