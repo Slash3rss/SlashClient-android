@@ -34,7 +34,7 @@ class Button(var code: Int, var label: String, var x: Float, var y: Float, var s
             Button(ATTACK, t("Atak", "Attack"), .925f, .50f, 58f),
             Button(USE, t("Użyj", "Use"), .835f, .62f, 58f),
             Button(KeyEvent.KEYCODE_SHIFT_LEFT, t("Kucaj", "Sneak"), .835f, .86f, 50f, true),
-            Button(KeyEvent.KEYCODE_CTRL_LEFT, t("Bieg", "Run"), .055f, .50f, 50f, true),
+            Button(KeyEvent.KEYCODE_CTRL_LEFT, t("Bieg", "Run"), .055f, .36f, 50f, true),
             Button(KeyEvent.KEYCODE_E, t("Plecak", "Bag"), .945f, .10f, 46f),
             Button(KeyEvent.KEYCODE_ESCAPE, "II", .885f, .10f, 46f),
             Button(KeyEvent.KEYCODE_T, t("Czat", "Chat"), .825f, .10f, 46f),
@@ -83,10 +83,14 @@ open class ButtonsView(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         paint.color = 0xFFFFFF
         paint.alpha = min(255, alpha + 60)
+        val lines = label.split('\n')
         paint.textSize = r * .62f
-        val wide = paint.measureText(label)
-        if (wide > r * 1.65f) paint.textSize *= r * 1.65f / wide
-        canvas.drawText(label, x, y - (paint.ascent() + paint.descent()) / 2, paint)
+        val wide = lines.maxOf { paint.measureText(it) }
+        val room = r * if (lines.size > 1) 1.5f else 1.65f
+        if (wide > room) paint.textSize *= room / wide
+        lines.forEachIndexed { i, line ->
+            canvas.drawText(line, x, y - (paint.ascent() + paint.descent()) / 2 + (i - (lines.size - 1) / 2f) * paint.textSize, paint)
+        }
     }
 }
 
@@ -327,9 +331,10 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
 
     // ---- menus
 
-    private val menuKeys = listOf("⌨", "PPM", "Shift")
+    private val menuKeys = listOf("⌨", t("Prawy\nklik", "Right\nclick"), "Shift")
     private fun menuKeyAt(x: Float, y: Float) = menuKeys.indices.firstOrNull { hypot(x - 20 * dp, y - menuKeyY(it)) < 24 * dp }
-    private fun menuKeyY(i: Int) = height / 2f + (i - 1) * 52 * dp
+    // two above and one below the middle of the edge, where phones held sideways have their front camera
+    private fun menuKeyY(i: Int) = height / 2f + (if (i < 2) i * 48 - 88 else 40) * dp
     private fun menuButton() = if (rightClick) MotionEvent.BUTTON_SECONDARY else MotionEvent.BUTTON_PRIMARY
 
     private fun menuDown(f: Finger) {
@@ -435,7 +440,7 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
     override fun onDraw(canvas: Canvas) {
         if (away) return
         if (!world) {
-            menuKeys.forEachIndexed { i, label -> draw(canvas, 20 * dp, menuKeyY(i), 34f, label, i == 1 && rightClick || i == 2 && shiftClick) }
+            menuKeys.forEachIndexed { i, label -> draw(canvas, 20 * dp, menuKeyY(i), 38f, label, i == 1 && rightClick || i == 2 && shiftClick) }
             return
         }
         for (b in buttons) draw(canvas, b.x * width, b.y * height, b.size, b.label, b in held || b in toggled)
