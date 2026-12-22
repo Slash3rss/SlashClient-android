@@ -255,7 +255,11 @@ class MainActivity : ComponentActivity() {
 
     internal fun play(to: List<String> = emptyList()) {
         quick = to
-        if (Game.running(this)) return startActivity(Intent(this, GameActivity::class.java))
+        if (Game.running(this)) {
+            // the game that runs leaves where it is and joins by itself
+            if (to.firstOrNull() == "--quickPlayMultiplayer") BridgeService.join(to[1])
+            return startActivity(Intent(this, GameActivity::class.java))
+        }
         if (starting || !loaded) return
         if (working) {
             // the game would write to files that are being copied right now

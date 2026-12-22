@@ -15,7 +15,7 @@ class SocialNotes(private val app: Context, social: Social) {
 
     init {
         notes.createNotificationChannel(NotificationChannel("chat", t("Wiadomości i zaproszenia", "Messages and invitations"), NotificationManager.IMPORTANCE_HIGH))
-        social.onNews = { if (Settings(app).chatNotes && social.state.value.status != "busy") show(it) }
+        social.onNews = { if (Settings(app).chatNotes && social.state.value.status != "busy" && !social.quiet()) show(it) }
         social.onRead = { notes.cancel(it, 1) }
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             private var last: Network? = null
@@ -28,7 +28,7 @@ class SocialNotes(private val app: Context, social: Social) {
     }
 
     private fun show(n: Ping) {
-        val open = Intent(app, MainActivity::class.java).putExtra("chat", n.chat).putExtra("group", n.group)
+        val open = if (n.chat == GAME) Intent(app, GameActivity::class.java) else Intent(app, MainActivity::class.java).putExtra("chat", n.chat).putExtra("group", n.group)
         notes.notify(
             n.chat, 1,
             // on a locked phone Android hides the text, unless the player lets it show
@@ -36,5 +36,10 @@ class SocialNotes(private val app: Context, social: Social) {
                 .setStyle(Notification.BigTextStyle().bigText(n.text)).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(app, n.chat.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build(),
         )
+    }
+
+    companion object {
+        /** Stands for a conversation in a notification the game asked for. */
+        const val GAME = "game"
     }
 }

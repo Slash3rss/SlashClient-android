@@ -17,7 +17,10 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-class SocialError(val code: String, val status: Int, wait: Int = 0) : Problem(socialText(code, wait))
+class SocialError(val code: String, val status: Int, private val wait: Int = 0) : Problem(socialText(code, wait)) {
+    /** As the game's mod reads it: with the seconds to wait after the codes that have them. */
+    val coded get() = if ((code == "slow_down" || code == "slow_mode") && wait in 1..3600) "$code:$wait" else code
+}
 
 /** A friend whose launcher has no key yet: what is sent to them could be read on the server, so the player decides. */
 class NoKeys : Problem(t("Ta osoba ma launcher bez szyfrowania.", "This person's launcher has no encryption."))
@@ -30,6 +33,8 @@ open class Person(j: JSONObject) {
 }
 
 class Me(j: JSONObject) : Person(j) {
+    /** As the server gave it, for the game. */
+    val raw = j
     val showServer = j.optBoolean("showServer")
     val minecraft = j.optJSONArray("minecraft")?.objects().orEmpty().map { it.getString("uuid") to it.optString("name") }
     /** When the nick can be changed again (0: now); null when players cannot change it here. */
@@ -128,6 +133,10 @@ class Social(val server: String, private val device: String, private val client:
     var onNews: (Ping) -> Unit = {}
     /** A conversation was read, here or on another device. */
     var onRead: (String) -> Unit = {}
+    /** Live events for the game, with messages open; a "state" when who is signed in or the connection changed (Bridge). */
+    @Volatile var onLive: (JSONObject) -> Unit = {}
+    /** The game on screen tells about messages itself: no notifications then. */
+    @Volatile var quiet: () -> Boolean = { false }
     /** The launcher is on screen: messages of the open chat count as read. */
     @Volatile var front = false
         set(v) { field = v; if (v) background { state.value.chat?.let(::markRead) } }
@@ -149,7 +158,7 @@ class Social(val server: String, private val device: String, private val client:
     // ---- what is kept on the phone
 
     private fun keep(change: JSONObject.() -> Unit) = synchronized(kept) { kept.change(); write(kept.toString()) }
-    private fun token(): String? = synchronized(kept) { kept.optString("token").ifEmpty { null } }
+    internal fun token(): String? = synchronized(kept) { kept.optString("token").ifEmpty { null } }
     fun me() = state.value.me?.id
 
     private fun JSONObject.device() = DeviceKey(getString("device"), getString("publicKey"), getString("privateKey"))
@@ -179,7 +188,7 @@ class Social(val server: String, private val device: String, private val client:
 
     // ---- requests
 
-    private fun http(method: String, path: String, body: ByteArray?, type: String, auth: Boolean): ByteArray {
+    private fun http(method: String, path: String, body: ByteArray?, type: String, auth: Boolean, who: String = "app/$client"): ByteArray {
         val token = token()
         if (auth && token == null) throw SocialError("unauthorized", 401)
         val status: Int
@@ -190,7 +199,7 @@ class Social(val server: String, private val device: String, private val client:
                 c.requestMethod = method
                 c.connectTimeout = 15_000
                 c.readTimeout = 30_000
-                c.setRequestProperty("X-SlashClient", "app/$client")
+                c.setRequestProperty("X-SlashClient", who)
                 if (auth) c.setRequestProperty("Authorization", "Bearer $token")
                 if (body != null) {
                     c.doOutput = true
@@ -215,7 +224,7 @@ class Social(val server: String, private val device: String, private val client:
     private fun json(data: ByteArray) = try { JSONObject(String(data)) } catch (e: JSONException) { JSONObject() }
 
     /** A request to the server with the session; what went wrong comes as a SocialError. */
-    fun call(method: String, path: String, body: JSONObject? = null, auth: Boolean = true) = json(http(method, path, body?.toString()?.toByteArray(), "application/json", auth))
+    fun call(method: String, path: String, body: JSONObject? = null, auth: Boolean = true, who: String = "app/$client") = json(http(method, path, body?.toString()?.toByteArray(), "application/json", auth, who))
 
     // ---- the session
 
@@ -265,7 +274,10 @@ class Social(val server: String, private val device: String, private val client:
         users.clear(); seen.clear(); groupKeys.clear(); imageKeys.clear()
         synchronized(images) { images.clear() }
         state.update { SocialState(status = it.status) }
+        tellState()
     }
+
+    private fun tellState() = background { onLive(JSONObject().put("type", "state")) }
 
     // ---- the live connection
 
@@ -290,12 +302,13 @@ class Social(val server: String, private val device: String, private val client:
                 if (ended) return
                 val token = token() ?: return
                 val code = try {
-                    s.run(JSONObject().put("type", "auth").put("client", "app").put("version", client).put("token", token).put("presence", presence()).toString())
+                    s.run(JSONObject().put("type", "auth").put("client", if (activity == null) "app" else "launcher").put("version", client).put("token", token).put("presence", presence()).toString())
                 } catch (e: Exception) {
                     1006
                 }
                 if (ended) return
                 this@Social.state.update { it.copy(connected = false) }
+                tellState()
                 // the session is over: signed out elsewhere, or the account is banned
                 if (code == 4001 || code == 4003) { if (token() == token) dropSession(); return }
                 wake.drainPermits()
@@ -329,13 +342,28 @@ class Social(val server: String, private val device: String, private val client:
     /** The phone moved to another network: the old connection would hang for a minute. */
     fun moved() { live?.drop() }
 
-    private fun send(j: JSONObject) = background { live?.send(j) }
+    internal fun send(j: JSONObject) = background { live?.send(j) }
 
-    private fun presence() = JSONObject().put("status", state.value.status)
+    private fun presence() = JSONObject().put("status", state.value.status).put("activity", activity)
+
+    /** What the game does now (Playing); null when none runs. */
+    @Volatile private var activity: JSONObject? = null
+
+    /**
+     * Friends see what is played. To the server an "app" is a phone in a pocket, and friends would read only "on the
+     * phone": with a game this connects like a launcher on a PC, so the start and the end of a game connect anew.
+     */
+    fun playing(now: JSONObject?) {
+        val before = activity
+        if (before?.toString() == now?.toString()) return
+        activity = now
+        if ((before == null) != (now == null)) moved() else send(JSONObject().put("type", "presence").put("presence", presence()))
+    }
 
     fun setStatus(status: String) {
         keep { put("status", status) }
         state.update { it.copy(status = status) }
+        tellState()
         send(JSONObject().put("type", "presence").put("presence", presence()))
     }
 
@@ -344,15 +372,19 @@ class Social(val server: String, private val device: String, private val client:
     /** On the events' thread, one after another. */
     private fun onEvent(e: JSONObject) {
         val message = e.optJSONObject("message")
-        when (val type = e.optString("type")) {
+        val type = e.optString("type")
+        // the messages of friends and groups go on to the game from onMessage, once they are open
+        if (message == null || type.startsWith("community")) onLive(e)
+        when (type) {
             "ready" -> {
                 state.update { it.copy(me = Me(e.getJSONObject("me"))) }
+                tellState()
                 // each on its own, so one that fails does not take the rest with it
                 for (job in listOf(::loadFriends, ::loadGroups, ::loadFeatures, ::publishKey, keys::refresh, { state.value.chat?.let(::load) }, ::loadNotices)) background { job() }
             }
             "presence" -> friend(e.getString("id")) { it.with(presence = e.getJSONObject("presence")) }
-            "message", "message-edit", "message-delete" -> if (message != null) onMessage(message, false, type == "message")
-            "group-message", "group-message-edit", "group-message-delete" -> if (message != null) onMessage(message, true, type == "group-message")
+            "message", "message-edit", "message-delete" -> if (message != null) onMessage(e, message, false, type == "message")
+            "group-message", "group-message-edit", "group-message-delete" -> if (message != null) onMessage(e, message, true, type == "group-message")
             "read" -> {
                 val by = e.optString("by")
                 if (by == me()) e.optString("with").let { with -> friend(with) { it.with(unread = 0) }; onRead(with) }
@@ -382,11 +414,12 @@ class Social(val server: String, private val device: String, private val client:
 
     private val typed = ConcurrentHashMap<String, Int>()
 
-    private fun onMessage(raw: JSONObject, group: Boolean, fresh: Boolean) {
+    private fun onMessage(event: JSONObject, raw: JSONObject, group: Boolean, fresh: Boolean) {
         val me = me() ?: return
         val from = raw.getString("from")
         val id = if (group) raw.getString("group") else if (from == me) raw.getString("to") else from
         val m = open(raw, group)
+        onLive(JSONObject(event.toString()).put("message", view(m)))
         val open = state.value.chat?.takeIf { it.id == id && it.group == group }
         if (open != null) chat(id) { put(it, listOf(m), fresh) }
         if (!fresh) return
@@ -607,8 +640,12 @@ class Social(val server: String, private val device: String, private val client:
 
     private fun markRead(c: Chat) {
         call("POST", (if (c.group) "/v1/groups/" else "/v1/messages/") + "${c.id}/read")
-        if (c.group) state.update { s -> s.copy(groups = s.groups.map { if (it.id == c.id) it.with(unread = 0) else it }) } else friend(c.id) { it.with(unread = 0) }
-        onRead(c.id)
+        wasRead(c.id, c.group)
+    }
+
+    private fun wasRead(id: String, group: Boolean) {
+        if (group) state.update { s -> s.copy(groups = s.groups.map { if (it.id == id) it.with(unread = 0) else it }) } else friend(id) { it.with(unread = 0) }
+        onRead(id)
     }
 
     /** Seals texts for everyone who should read them, with one look at their keys. Never gives a text back open. */
@@ -629,19 +666,20 @@ class Social(val server: String, private val device: String, private val client:
         post(id, group, JSONObject().put("text", body))
     }
 
-    private fun post(id: String, group: Boolean, body: JSONObject) {
+    private fun post(id: String, group: Boolean, body: JSONObject): Message {
         val m = open(call("POST", path(Chat(id, group)), body).getJSONObject("message"), group)
         chat(id) { put(it, listOf(m)) }
+        return m
     }
 
-    fun sendPicture(id: String, group: Boolean, jpeg: ByteArray, w: Int, h: Int) {
+    fun sendPicture(id: String, group: Boolean, jpeg: ByteArray, w: Int, h: Int): Message {
         if (jpeg.size > MAX_PICTURE) throw SocialError("too_large", 0)
         val seal = sealer(id, group)
         val (blob, key) = ChatCrypto.sealImage(jpeg, w, h)
         val up = json(http("POST", if (group) "/v1/groups/$id/images" else "/v1/images/$id", blob, "application/octet-stream", true)).getString("id")
         synchronized(images) { images[up] = jpeg }
         // the text is what an older launcher shows instead
-        post(id, group, JSONObject().put("text", seal(t("[Zrzut ekranu]", "[Screenshot]"))).put("image", JSONObject().put("id", up).put("key", seal(ChatCrypto.keyText(key)))))
+        return post(id, group, JSONObject().put("text", seal(t("[Zrzut ekranu]", "[Screenshot]"))).put("image", JSONObject().put("id", up).put("key", seal(ChatCrypto.keyText(key)))))
     }
 
     /** Pictures opened lately, so scrolling does not download them again. */
@@ -649,32 +687,93 @@ class Social(val server: String, private val device: String, private val client:
         override fun removeEldestEntry(eldest: Map.Entry<String, ByteArray>) = size > 1 && values.sumOf { it.size } > 32 shl 20
     }
 
-    fun picture(id: String): ByteArray {
-        synchronized(images) { images[id] }?.let { return it }
+    private fun kept(id: String, load: () -> ByteArray): ByteArray = synchronized(images) { images[id] } ?: load().also { synchronized(images) { images[id] = it } }
+
+    fun picture(id: String): ByteArray = kept(id) {
         val key = imageKeys[id] ?: throw SocialError("not_found", 404)
-        val data = try { ChatCrypto.openImage(http("GET", "/v1/images/$id", null, "", true), key) } catch (e: java.security.GeneralSecurityException) { throw SocialError("bad_image", 0) }
-        synchronized(images) { images[id] = data }
-        return data
+        try { ChatCrypto.openImage(download("/v1/images/$id"), key) } catch (e: java.security.GeneralSecurityException) { throw SocialError("bad_image", 0) }
+    }
+
+    private fun download(path: String, auth: Boolean = true) = http("GET", path, null, "", auth)
+
+    // ---- for the game (Bridge)
+
+    /** A message as the mod reads it: open, and without the key of its picture. */
+    fun view(m: Message): JSONObject = JSONObject(m.raw.toString()).put("text", m.text).apply {
+        optJSONObject("image")?.let { i ->
+            put("image", JSONObject().put("id", i.optString("id")).apply { if (m.picture != null) put("w", m.w).put("h", m.h) else put("unreadable", true) })
+        }
+    }
+
+    /**
+     * The game's request: what it writes is sealed on the way out, and what it reads is opened on the way in.
+     * `mod` is its version: by it the server tells which cosmetics the game can draw.
+     */
+    fun chatCall(method: String, path: String, body: JSONObject?, mod: String): JSONObject {
+        // a community's chat is on the server as it is
+        if (path.startsWith("/v1/communities")) return call(method, path, body, who = "mod/$mod")
+        val to = conversation.find(path)
+        val group = to?.groupValues?.get(1) == "groups"
+        val id = to?.groupValues?.get(2).orEmpty()
+        if (method == "POST" && to != null && body?.has("text") == true) {
+            val text = body.getString("text")
+            if (text.length > MAX_TEXT) throw SocialError("too_long", 0)
+            body.put("text", sealer(id, group)(text))
+        }
+        val res = call(method, path, body, who = "mod/$mod")
+        if (path == "/v1/me") me(res)
+        // an invitation taken or a friend muted in the game shows here too
+        if (path.startsWith("/v1/friends") && res.has("friends")) friends(res)
+        if (to != null && path.endsWith("/read")) wasRead(id, group)
+        res.optJSONArray("messages")?.let { res.put("messages", JSONArray(openAll(it.objects(), group).map(::view))) }
+        res.optJSONObject("message")?.takeIf { it.has("from") }?.let { res.put("message", view(open(it, it.has("group")))) }
+        return res
+    }
+
+    /** A picture to a community's channel, where nothing is encrypted. */
+    fun sendCommunityPicture(community: String, channel: String, jpeg: ByteArray): JSONObject {
+        val at = "/v1/communities/$community/channels/$channel"
+        val id = json(http("POST", "$at/images", jpeg, "application/octet-stream", true)).getString("id")
+        return call("POST", "$at/messages", JSONObject().put("image", id).put("lang", t("pl", "en"))).getJSONObject("message")
+    }
+
+    fun communityPicture(community: String, id: String) = kept("c:$id") { download("/v1/communities/$community/images/$id") }
+
+    /** Of a clan ("clans") or a community ("communities"); a version of a logo never changes. */
+    fun logo(kind: String, id: String, version: String) = kept("$kind:$id:$version") { download("/v1/$kind/$id/logo.png?v=$version") }
+
+    private var gifs = 0L to false
+
+    /** A GIF's still frame: through our server when it says so, and then GIPHY and Tenor do not see the player's address. */
+    fun gif(url: String): ByteArray {
+        if (!gifUrl.matches(url)) throw SocialError("bad_url", 0)
+        if (System.currentTimeMillis() - gifs.first > 5 * 60_000) gifs = System.currentTimeMillis() to try { call("GET", "/v1/gifs", auth = false).optBoolean("proxy") } catch (e: SocialError) { false }
+        return kept(url) { if (gifs.second) download("/v1/gifs/media?u=${WebText.enc(url)}", false) else WebText.bytes(url, 8 shl 20) }
     }
 
     companion object {
         const val MAX_TEXT = 2000
         const val MAX_PICTURE = 4 * 1024 * 1024 - 64
         private const val PAGE = 40
+        /** A request about a conversation's messages, and whose. */
+        private val conversation = Regex("^/v1/(messages|groups)/([\\w-]+)(?:/|\\?|$)")
+        /** Only the hosts GIPHY and Tenor keep their pictures on. */
+        private val gifUrl = Regex("https://(?:(?:media\\d?|i)\\.giphy\\.com|(?:media\\d?|c)\\.tenor\\.com)/[^\\s\"<>\\\\]{1,450}")
 
         /** 1-5 s, then 4 s, 8 s... up to a minute, each a third more or less, so phones do not all come back in one second. */
         fun retryDelay(n: Int) = if (n <= 0) Random.nextLong(1000, 5000) else (minOf(60_000L, 2000L shl minOf(n, 5)) * Random.nextDouble(.7, 1.3)).toLong()
 
+        /** A debug build can talk to a server on the desk: http://10.0.2.2:8811 in the emulator. */
+        fun address(context: Context) = File(context.filesDir, "test-server").takeIf { BuildConfig.DEBUG && it.exists() }?.readText()?.trim()?.ifEmpty { null } ?: "https://slashclient.pl"
+
         @Volatile private var one: Social? = null
 
-        /** The one for the whole launcher. */
+        /** The one for the whole launcher, and only in its own process: two would write over each other's session and chat keys. */
         fun of(context: Context): Social = one ?: synchronized(this) {
             one ?: context.applicationContext.let { app ->
                 val file = File(app.filesDir, "social")
-                // a debug build can talk to a server on the desk: http://10.0.2.2:8811 in the emulator
-                val test = File(app.filesDir, "test-server").takeIf { BuildConfig.DEBUG && it.exists() }?.readText()?.trim()?.ifEmpty { null }
                 Social(
-                    test ?: "https://slashclient.pl", "SlashClient Android · ${Build.MODEL}".take(60), BuildConfig.VERSION_NAME,
+                    address(app), "SlashClient Android · ${Build.MODEL}".take(60), BuildConfig.VERSION_NAME,
                     {
                         if (!file.exists()) null else Accounts.unseal(file) ?: Accounts.unseal(file) ?: null.also {
                             // the chat key is in there: set aside, not written over, should the phone's key store open again
