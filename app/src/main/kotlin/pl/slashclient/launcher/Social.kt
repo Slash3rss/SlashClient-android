@@ -40,10 +40,13 @@ class Friend(j: JSONObject, val presence: JSONObject, val unread: Int, val lastA
     private val source = j
     val muted = j.optBoolean("muted")
     val clan: String = j.optString("clan")
+    /** What they broadcast now, null when they do not. */
+    val stream = Stream.of(j.optJSONObject("stream"))
     val offline get() = presence.optString("status") == "offline"
     val playing get() = !offline && presence.optJSONObject("activity")?.optString("kind", "launcher").let { it != null && it != "launcher" }
 
     fun with(presence: JSONObject = this.presence, unread: Int = this.unread, lastAt: Long = this.lastAt) = Friend(source, presence, unread, lastAt)
+    fun streaming(stream: JSONObject?) = Friend(JSONObject(source.toString()).put("stream", stream ?: JSONObject.NULL), presence, unread, lastAt)
 
     /** What they are doing, in the words the launcher on a PC uses. */
     fun line(): String {
@@ -97,9 +100,24 @@ class Message(val raw: JSONObject, val text: String, val sealed: Boolean, val un
     fun read(at: Long) = Message(JSONObject(raw.toString()).put("readAt", at), text, sealed, unreadable, picture, w, h)
 }
 
-/** The open conversation. `cannotRead`: members of a group whose launchers have no key. */
-class Chat(val id: String, val group: Boolean, val messages: List<Message> = emptyList(), val more: Boolean = false, val loaded: Boolean = false, val cannotRead: List<String> = emptyList()) {
-    fun with(messages: List<Message> = this.messages, more: Boolean = this.more, loaded: Boolean = this.loaded, cannotRead: List<String> = this.cannotRead) = Chat(id, group, messages, more, loaded, cannotRead)
+/**
+ * The open conversation. `cannotRead`: members of a group whose launchers have no key. `editMs`: how long one's message can be
+ * changed, null on a server that cannot; `moderator`: whose messages the player may delete there besides their own ("all", "members").
+ */
+class Chat(
+    val id: String, val group: Boolean, val messages: List<Message> = emptyList(), val more: Boolean = false, val loaded: Boolean = false, val cannotRead: List<String> = emptyList(),
+    val editMs: Long? = null, val moderator: String = "",
+) {
+    fun with(messages: List<Message> = this.messages, more: Boolean = this.more, loaded: Boolean = this.loaded, cannotRead: List<String> = this.cannotRead, editMs: Long? = this.editMs, moderator: String = this.moderator) =
+        Chat(id, group, messages, more, loaded, cannotRead, editMs, moderator)
+
+    /** Only words can be changed: a picture, an invitation or a GIF is sent anew. */
+    fun canEdit(m: Message, me: String?, now: Long = System.currentTimeMillis()) = editMs != null && m.from == me && now - m.at < editMs && !m.deleted && !m.unreadable && m.event == null &&
+        listOf("invite", "waypoint", "image", "imageRemoved").all(m.raw::isNull) && gif(m.text) == null
+
+    /** `clanRole`: what the message's author is in the clan; an officer deletes only plain members' messages. */
+    fun canDelete(m: Message, me: String?, clanRole: String?) = editMs != null && !m.deleted && m.event == null &&
+        (m.from == me || moderator == "all" || moderator == "members" && (clanRole == null || clanRole == "member"))
 }
 
 class Notice(val doc: String, val version: Int, val note: String)
@@ -111,8 +129,14 @@ data class SocialState(
     val blocked: List<Person>? = null,
     val groups: List<Group> = emptyList(), val typing: Set<String> = emptySet(), val chat: Chat? = null, val keys: KeysView? = null,
     val pictures: Boolean = true, val newGroups: Boolean = true, val notices: List<Notice> = emptyList(),
+    /** Null when the server has no GIFs to look for. */
+    val gifs: Gifs? = null,
+    /** Where bug reports go: "site", "discord", "off" or, on an older server, empty. */
+    val bugs: String = "",
+    /** News of the clan and the communities, by which of them. */
+    val badges: Map<String, Int> = emptyMap(),
 ) {
-    val unread get() = friends.sumOf { if (it.muted) 0 else it.unread } + groups.sumOf { it.unread } + incoming.size
+    val unread get() = friends.sumOf { if (it.muted) 0 else it.unread } + groups.sumOf { it.unread } + incoming.size + badges.values.sum()
 }
 
 /** Something worth a notification; `chat` is empty for an invitation to friends. */
@@ -135,12 +159,15 @@ class Social(val server: String, private val device: String, private val client:
     private val kept = read()?.let { try { JSONObject(it) } catch (e: JSONException) { null } } ?: JSONObject()
     private val events = Executors.newSingleThreadScheduledExecutor { Thread(it, "social").apply { isDaemon = true } }
     val keys = ChatKeys(this)
+    val communities = Communities(this)
+    val clans = Clans(this)
+    val parties = Parties(this)
 
     init {
         synchronized(kept) { state.update { it.copy(signedIn = token() != null, status = kept.optString("status", "online")) } }
     }
 
-    private fun background(job: () -> Unit) {
+    internal fun background(job: () -> Unit) {
         events.execute {
             try { job() } catch (e: Exception) { System.err.println("SlashClient social: $e") }
         }
@@ -179,7 +206,7 @@ class Social(val server: String, private val device: String, private val client:
 
     // ---- requests
 
-    private fun http(method: String, path: String, body: ByteArray?, type: String, auth: Boolean): ByteArray {
+    internal fun http(method: String, path: String, body: ByteArray?, type: String, auth: Boolean = true): ByteArray {
         val token = token()
         if (auth && token == null) throw SocialError("unauthorized", 401)
         val status: Int
@@ -212,7 +239,7 @@ class Social(val server: String, private val device: String, private val client:
         throw SocialError(j.optString("error").ifEmpty { "http_$status" }, status, j.optInt("retryAfter"))
     }
 
-    private fun json(data: ByteArray) = try { JSONObject(String(data)) } catch (e: JSONException) { JSONObject() }
+    internal fun json(data: ByteArray) = try { JSONObject(String(data)) } catch (e: JSONException) { JSONObject() }
 
     /** A request to the server with the session; what went wrong comes as a SocialError. */
     fun call(method: String, path: String, body: JSONObject? = null, auth: Boolean = true) = json(http(method, path, body?.toString()?.toByteArray(), "application/json", auth))
@@ -263,6 +290,7 @@ class Social(val server: String, private val device: String, private val client:
         keep { remove("token") }
         keys.reset()
         users.clear(); seen.clear(); groupKeys.clear(); imageKeys.clear()
+        communities.reset(); clans.reset(); parties.reset()
         synchronized(images) { images.clear() }
         state.update { SocialState(status = it.status) }
     }
@@ -348,7 +376,7 @@ class Social(val server: String, private val device: String, private val client:
             "ready" -> {
                 state.update { it.copy(me = Me(e.getJSONObject("me"))) }
                 // each on its own, so one that fails does not take the rest with it
-                for (job in listOf(::loadFriends, ::loadGroups, ::loadFeatures, ::publishKey, keys::refresh, { state.value.chat?.let(::load) }, ::loadNotices)) background { job() }
+                for (job in listOf(::loadFriends, ::loadGroups, ::loadFeatures, ::publishKey, keys::refresh, { state.value.chat?.let(::load) }, ::loadNotices, clans::load, communities::load, parties::load)) background { job() }
             }
             "presence" -> friend(e.getString("id")) { it.with(presence = e.getJSONObject("presence")) }
             "message", "message-edit", "message-delete" -> if (message != null) onMessage(message, false, type == "message")
@@ -376,7 +404,15 @@ class Social(val server: String, private val device: String, private val client:
             }
             "chat-keys", "chat-wraps" -> keys.refresh()
             "groups" -> { groupKeys.clear(); loadGroups() }
-            "features" -> loadFeatures()
+            "features" -> { loadFeatures(); clans.load(); communities.load() }
+            "stream" -> {
+                friend(e.getString("id")) { it.streaming(e.optJSONObject("stream")) }
+                val f = state.value.friends.find { it.id == e.getString("id") }
+                if (e.optBoolean("notify") && f?.stream != null && !f.muted) onNews(Ping(f.id, false, f.name, t("nadaje na żywo: ", "is live: ") + f.stream.title.ifEmpty { f.stream.category }))
+            }
+            "clan" -> clans.onEvent(e)
+            "party" -> parties.onEvent(e.getJSONObject("party"))
+            else -> if (type.startsWith("communit")) communities.onEvent(type, e)
         }
     }
 
@@ -402,10 +438,13 @@ class Social(val server: String, private val device: String, private val client:
     }
 
     private fun shortText(m: Message) = when {
+        m.invite?.has("party") == true -> t("zaprasza Cię do drużyny na ", "invites you to a party on ") + m.invite.optString("server")
         m.invite != null -> t("zaprasza Cię na ", "invites you to ") + m.invite.optString("server")
         m.picture != null -> t("wysyła zdjęcie", "sent a picture")
-        else -> m.text.substringBefore("\nslashgif:")
+        else -> gifless(m.text)
     }
+
+    internal fun badge(what: String, n: Int) = state.update { it.copy(badges = it.badges + (what to n)) }
 
     private fun friend(id: String, change: (Friend) -> Friend) = state.update { s -> s.copy(friends = s.friends.map { if (it.id == id) change(it) else it }) }
     private fun chat(id: String, change: (Chat) -> Chat) = state.update { s -> s.chat?.takeIf { it.id == id }?.let { s.copy(chat = change(it)) } ?: s }
@@ -453,13 +492,29 @@ class Social(val server: String, private val device: String, private val client:
     @Volatile private var look = 1920 to 90
 
     /** What the server lets players do now, and how big pictures may be. */
-    private fun loadFeatures() = try {
+    internal fun loadFeatures() = try {
         val j = call("GET", "/v1/features", auth = false)
         val f = j.optJSONObject("features") ?: JSONObject()
         j.optJSONObject("pictures")?.let { look = it.optInt("maxSide", 1920).coerceIn(640, 3840) to it.optInt("quality", 90).coerceIn(50, 100) }
-        state.update { it.copy(pictures = f.optBoolean("chatImages", true), newGroups = f.optBoolean("groups", true)) }
+        state.update { it.copy(pictures = f.optBoolean("chatImages", true), newGroups = f.optBoolean("groups", true), bugs = j.optString("bugs")) }
+        loadGifs()
     } catch (e: SocialError) {
         // an older server: everything on
+    }
+
+    private fun loadGifs() = try {
+        val g = call("GET", "/v1/gifs", auth = false)
+        state.update { it.copy(gifs = if (g.optBoolean("enabled")) Gifs(g.optString("provider"), g.optBoolean("proxy")) else null) }
+    } catch (e: SocialError) {
+        state.update { it.copy(gifs = null) }
+    }
+
+    /** Through our server when it offers that, so GIPHY and Tenor do not see players' addresses. */
+    fun media(url: String) = if (state.value.gifs?.proxy == true) "$server/v1/gifs/media?u=${WebText.enc(url)}" else url
+
+    fun findGifs(sticker: Boolean, query: String, from: String): Pair<List<Gif>, String> {
+        val res = call("GET", "/v1/gifs/search?kind=${if (sticker) "sticker" else "gif"}&q=${WebText.enc(query.trim().take(50))}&pos=${WebText.enc(from)}")
+        return res.optJSONArray("results").rows().mapNotNull { Gif.of(res.optString("provider"), it) } to res.text("next")
     }
 
     /** The longer side and the JPEG quality of pictures to send. */
@@ -589,11 +644,12 @@ class Social(val server: String, private val device: String, private val client:
 
     /** The newest page, also after a break in the connection: the server does not repeat what came meanwhile. */
     private fun load(c: Chat) {
-        val page = openAll(call("GET", "${path(c)}?limit=$PAGE").getJSONArray("messages").objects(), c.group)
+        val res = call("GET", "${path(c)}?limit=$PAGE")
+        val page = openAll(res.getJSONArray("messages").objects(), c.group)
         chat(c.id) { now ->
             // more came than one page: what was shown before goes, so no gap is left between
             val gap = now.messages.isNotEmpty() && page.size == PAGE && page[0].id > now.messages.last().id
-            put(if (gap) now.with(emptyList()) else now, page).with(more = if (now.loaded && !gap) now.more else page.size == PAGE, loaded = true)
+            put(if (gap) now.with(emptyList()) else now, page).with(more = if (now.loaded && !gap) now.more else page.size == PAGE, loaded = true, editMs = if (res.has("editWindowMs")) res.optLong("editWindowMs") else null, moderator = res.text("moderator"))
         }
         if (front) markRead(c)
     }
@@ -634,6 +690,20 @@ class Social(val server: String, private val device: String, private val client:
         chat(id) { put(it, listOf(m)) }
     }
 
+    /** The new words, sealed like the old ones: what was encrypted never goes out open. */
+    fun edit(c: Chat, m: Message, text: String) {
+        if (text.isBlank()) throw SocialError("empty", 0)
+        if (text.length > MAX_TEXT) throw SocialError("too_long", 0)
+        val body = try { sealer(c.id, c.group)(text) } catch (e: NoKeys) { if (m.sealed) throw e else text }
+        val new = open(call("POST", "${path(c)}/${m.id}/edit", JSONObject().put("text", body)).getJSONObject("message"), c.group)
+        chat(c.id) { put(it, listOf(new), false) }
+    }
+
+    fun delete(c: Chat, m: Message) {
+        val new = open(call("DELETE", "${path(c)}/${m.id}").getJSONObject("message"), c.group)
+        chat(c.id) { put(it, listOf(new), false) }
+    }
+
     fun sendPicture(id: String, group: Boolean, jpeg: ByteArray, w: Int, h: Int) {
         if (jpeg.size > MAX_PICTURE) throw SocialError("too_large", 0)
         val seal = sealer(id, group)
@@ -649,13 +719,13 @@ class Social(val server: String, private val device: String, private val client:
         override fun removeEldestEntry(eldest: Map.Entry<String, ByteArray>) = size > 1 && values.sumOf { it.size } > 32 shl 20
     }
 
-    fun picture(id: String): ByteArray {
-        synchronized(images) { images[id] }?.let { return it }
+    fun picture(id: String) = kept(id) {
         val key = imageKeys[id] ?: throw SocialError("not_found", 404)
-        val data = try { ChatCrypto.openImage(http("GET", "/v1/images/$id", null, "", true), key) } catch (e: java.security.GeneralSecurityException) { throw SocialError("bad_image", 0) }
-        synchronized(images) { images[id] = data }
-        return data
+        try { ChatCrypto.openImage(http("GET", "/v1/images/$id", null, "", true), key) } catch (e: java.security.GeneralSecurityException) { throw SocialError("bad_image", 0) }
     }
+
+    internal fun kept(id: String, load: () -> ByteArray): ByteArray =
+        synchronized(images) { images[id] } ?: load().also { synchronized(images) { images[id] = it } }
 
     companion object {
         const val MAX_TEXT = 2000
@@ -727,5 +797,65 @@ private fun socialText(code: String, wait: Int) = when (code) {
     "bad_image" -> t("Nie udało się otworzyć albo wysłać obrazu.", "The picture could not be opened or sent.")
     "chat_media_full" -> t("Ten czat ma już pełny limit multimediów – usuń stare albo poczekaj.", "This chat's media limit is full – delete old ones or wait.")
     "chat_media_daily" -> t("Wysłano dziś do tego czatu za dużo zdjęć. Spróbuj jutro.", "Too many pictures were sent to this chat today. Try tomorrow.")
+    // one's own messages
+    "not_author" -> t("Możesz zmieniać tylko swoje wiadomości.", "You can only change your own messages.")
+    "not_editable" -> t("Tej wiadomości nie można edytować.", "This message cannot be edited.")
+    "edit_expired" -> t("Minął czas na edycję tej wiadomości.", "The time to edit this message is over.")
+    // GIFs
+    "gifs_unavailable", "gifs_disabled" -> t("GIF-y są teraz wyłączone.", "GIFs are off now.")
+    "gifs_failed" -> t("Nie udało się wczytać GIF-ów. Spróbuj za chwilę.", "GIFs could not be loaded. Try again in a moment.")
+    "bad_gif" -> t("Tego GIF-a nie można wysłać.", "This GIF cannot be sent.")
+    // clans
+    "bad_tag" -> t("Tag: same litery bez polskich znaków i cyfry, w klanie 2–5, w społeczności 2–6.", "Tag: plain letters and digits only, 2–5 in a clan, 2–6 in a community.")
+    "offensive_tag", "offensive_name", "offensive_description" -> t("Ten tekst jest niedozwolony. Wybierz inny.", "This text is not allowed. Pick another one.")
+    "bad_clan_name" -> t("Nazwa klanu: 3–32 znaki.", "Clan name: 3–32 characters.")
+    "tag_taken" -> t("Ten tag jest już zajęty.", "This tag is taken.")
+    "already_in_clan" -> t("Ten gracz albo Ty jesteś już w klanie. Najpierw trzeba go opuścić.", "You or this player are in a clan already. It has to be left first.")
+    "already_member" -> t("Ten gracz już tu jest.", "This player is here already.")
+    "clan_full" -> t("Klan jest pełny.", "The clan is full.")
+    "no_clan" -> t("Nie jesteś w klanie.", "You are not in a clan.")
+    "not_allowed" -> t("Nie masz do tego uprawnień.", "You are not allowed to do this.")
+    "owner_must_transfer" -> t("Założyciel nie może odejść: przekaż to komuś albo usuń całość.", "The founder cannot leave: hand it over to someone or delete it.")
+    "not_an_image" -> t("To nie jest obraz.", "This is not a picture.")
+    // parties
+    "bad_server" -> t("To nie wygląda na adres serwera.", "This does not look like a server's address.")
+    "not_leader" -> t("Tylko lider może rozwiązać drużynę.", "Only the leader can disband the party.")
+    // communities
+    "bad_community_name" -> t("Nazwa społeczności: 3–40 znaków.", "Community name: 3–40 characters.")
+    "bad_description" -> t("Opis jest za długi albo ma niedozwolone znaki.", "The description is too long or has characters that are not allowed.")
+    "too_many_communities" -> t("Jesteś już w zbyt wielu społecznościach. Opuść którąś.", "You are in too many communities already. Leave one.")
+    "too_many_owned" -> t("Masz już najwięcej społeczności, ile można założyć.", "You have as many communities of your own as one can have.")
+    "community_full" -> t("Społeczność jest pełna.", "The community is full.")
+    "community_banned" -> t("Masz bana w tej społeczności.", "You are banned from this community.")
+    "banned_user" -> t("Ten gracz ma bana w tej społeczności. Najpierw go zdejmij.", "This player is banned from this community. Lift the ban first.")
+    "already_requested" -> t("Prośba już czeka na moderatorów.", "Your request already waits for the moderators.")
+    "invite_only" -> t("Do tej społeczności dołącza się tylko na zaproszenie.", "This community is joined by invitation only.")
+    "invite_not_found" -> t("Nie ma takiego zaproszenia.", "There is no such invite.")
+    "invite_expired" -> t("To zaproszenie już nie działa.", "This invite does not work any more.")
+    "too_many_requests" -> t("Za dużo osób czeka na przyjęcie. Spróbuj później.", "Too many people wait to be let in. Try later.")
+    "community_muted" -> t("Wyciszono Cię w tej społeczności.", "You are muted in this community.")
+    "read_only_channel" -> t("W tym kanale możesz tylko czytać.", "You can only read in this channel.")
+    "already_reported" -> t("Ta wiadomość jest już przez Ciebie zgłoszona.", "You have reported this message already.")
+    "not_member" -> t("Ten gracz nie jest w społeczności.", "This player is not in the community.")
+    "bad_reply", "reply_deleted" -> t("Na tę wiadomość nie można już odpowiedzieć.", "This message cannot be replied to any more.")
+    "slow_mode" -> t("Tryb powolny: możesz napisać za $wait s.", "Slow mode: you can write in $wait s.")
+    "bad_reaction" -> t("Tej reakcji nie można dodać.", "This reaction cannot be added.")
+    "too_many_reactions" -> t("Pod tą wiadomością jest już najwięcej różnych reakcji.", "This message has as many different reactions as it can.")
+    "too_many_pins" -> t("W tym kanale przypięto już najwięcej wiadomości. Najpierw odepnij którąś.", "This channel has as many pinned messages as it can. Unpin one first.")
+    "too_many_channels" -> t("Ta społeczność ma już najwięcej kanałów. Usuń któryś.", "This community has as many channels as it can. Delete one.")
+    "bad_channel_name" -> t("Nazwa kanału: 2–24 znaki – litery, cyfry, - i _.", "Channel name: 2–24 characters – letters, digits, - and _.")
+    "channel_taken" -> t("Kanał o tej nazwie już jest.", "There is a channel with this name already.")
+    "builtin_channel" -> t("Wbudowanego kanału nie można przemianować, ukryć ani usunąć.", "A built-in channel cannot be renamed, hidden or deleted.")
+    "too_many_roles" -> t("Ta społeczność ma już najwięcej własnych ról. Usuń którąś.", "This community has as many roles of its own as it can. Delete one.")
+    "bad_role_name" -> t("Nazwa roli: 1–24 znaki.", "Role name: 1–24 characters.")
+    "role_taken" -> t("Rola o tej nazwie już jest.", "There is a role with this name already.")
+    "too_many_links" -> t("Za dużo linków. Usuń któryś.", "Too many links. Delete one.")
+    "bad_poll" -> t("Ankieta: pytanie i 2–10 różnych odpowiedzi.", "A poll: a question and 2–10 different answers.")
+    "bad_poll_end" -> t("Ankieta trwa najwyżej miesiąc.", "A poll lasts a month at most.")
+    "poll_closed" -> t("Ta ankieta jest już zakończona.", "This poll is over.")
+    // bug reports
+    "title_too_short" -> t("Napisz w tytule trochę więcej (co najmniej 4 znaki).", "Say a little more in the title (4 characters at least).")
+    "body_too_short" -> t("Opisz błąd trochę dokładniej (co najmniej 10 znaków).", "Describe the bug a little more (10 characters at least).")
+    "daily_limit", "storage_full" -> t("Serwer nie przyjmuje dziś więcej logów. Wyślij zgłoszenie bez logu.", "The server takes no more logs today. Send the report without the log.")
     else -> t("Błąd serwera znajomych ($code).", "Friends server error ($code).")
 }

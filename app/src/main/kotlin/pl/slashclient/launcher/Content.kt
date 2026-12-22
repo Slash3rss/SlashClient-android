@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +119,8 @@ internal fun MainActivity.GalleryPage() {
     val shots by produceState<List<Shot>?>(null, round, chosen) { value = withContext(Dispatchers.IO) { Gallery.list(profile) } }
     var open by remember { mutableStateOf<Shot?>(null) }
     var remove by remember { mutableStateOf<Shot?>(null) }
+    var sending by remember { mutableStateOf<Shot?>(null) }
+    val chats = social?.state?.collectAsState()?.value
     LazyVerticalGrid(
         GridCells.Adaptive(150.dp), Modifier.widthIn(max = 720.dp).fillMaxWidth(), contentPadding = PaddingValues(16.dp, 22.dp, 16.dp, 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -146,12 +149,14 @@ internal fun MainActivity.GalleryPage() {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                     Tool(Icon.BACK, t("Wróć", "Back"), Ink) { open = null }
                     Text(day(s.at), Modifier.weight(1f), color = Muted, fontSize = 13.sp)
+                    if (!s.clip && chats?.signedIn == true && chats.pictures) Tool(Icon.SEND, t("Wyślij na czacie", "Send in a chat"), Ink) { sending = s }
                     Tool(Icon.SHARE, t("Udostępnij", "Share"), Ink) { Gallery.share(this@GalleryPage, s) }
                     Tool(Icon.DELETE, t("Usuń", "Delete"), Ink) { remove = s }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Show(s) }
             }
             // inside the window, or it would come up behind it
+            sending?.let { SendTo(it) { sending = null; open = null } }
             remove?.let {
                 Dialog(t("Usunąć na zawsze?", "Delete for good?"), it.file.name, t("Usuń", "Delete"), { remove = null; open = null; work(null, always = true, after = { round++ }) { it.file.delete() } }, t("Anuluj", "Cancel"), { remove = null })
             }

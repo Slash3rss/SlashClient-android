@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT, COMMUNITIES, COMMUNITY, CLAN, BUGS }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -125,6 +125,8 @@ class MainActivity : ComponentActivity() {
     internal var social by mutableStateOf<Social?>(null)
     /** The conversation on screen: a friend's or a group's id, and whether it is a group. */
     internal var chat by mutableStateOf<Pair<String, Boolean>?>(null)
+    /** The community on screen and its channel. */
+    internal var room by mutableStateOf<Pair<String, String>?>(null)
     /** The player tapped Play and waits: the game starts by itself after the download. */
     internal var playNext = false
     /** Where the game is to go right after it starts (LastPlace.arguments); empty for its own menu. */
@@ -359,8 +361,9 @@ class MainActivity : ComponentActivity() {
 
     internal fun back() {
         screen = when (screen) {
-            Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> Screen.SETTINGS
-            Screen.CHAT, Screen.ACCOUNT -> Screen.FRIENDS
+            Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE, Screen.BUGS -> Screen.SETTINGS
+            Screen.CHAT, Screen.ACCOUNT, Screen.COMMUNITIES, Screen.CLAN -> Screen.FRIENDS
+            Screen.COMMUNITY -> Screen.COMMUNITIES
             else -> Screen.HOME
         }
     }
@@ -384,6 +387,10 @@ class MainActivity : ComponentActivity() {
         Screen.FRIENDS -> FriendsPage()
         Screen.CHAT -> ChatPage()
         Screen.ACCOUNT -> AccountPage()
+        Screen.COMMUNITIES -> CommunitiesPage()
+        Screen.COMMUNITY -> CommunityPage()
+        Screen.CLAN -> ClanPage()
+        Screen.BUGS -> BugsPage()
     }
 
     @Composable
@@ -421,8 +428,8 @@ class MainActivity : ComponentActivity() {
         Screen.STATS -> icon == Icon.STATS
         Screen.SERVERS -> icon == Icon.SERVERS
         Screen.READ -> icon == Icon.READ
-        Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> icon == Icon.SETTINGS
-        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT -> icon == Icon.FRIENDS
+        Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE, Screen.BUGS -> icon == Icon.SETTINGS
+        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT, Screen.COMMUNITIES, Screen.COMMUNITY, Screen.CLAN -> icon == Icon.FRIENDS
         Screen.HOME, Screen.ACCOUNTS -> false
     }
 
@@ -681,6 +688,7 @@ class MainActivity : ComponentActivity() {
         }
         Item(Icon.USER, t("Konta Microsoft", "Microsoft accounts"), accounts.joinToString { it.name }.ifEmpty { t("Brak konta", "No account") }) { screen = Screen.ACCOUNTS }
         Item(Icon.CONSOLE, t("Konsola", "Console"), t("Log ostatniej gry: szukaj w nim albo go udostępnij", "The last game's log: search it or share it")) { screen = Screen.CONSOLE }
+        BugsItem()
         Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }
         Card {
             var notes by remember { mutableStateOf(s.chatNotes) }

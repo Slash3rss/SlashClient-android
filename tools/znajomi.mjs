@@ -1,5 +1,5 @@
 // Friends and chat of the phone against the real server and the real chat code of the launcher on a PC, all on this machine.
-//   node tools/znajomi.mjs           starts the server, plays the PC's side and runs SocialLiveTest
+//   node tools/znajomi.mjs           starts the server, plays the PC's side and runs SocialLiveTest and CommunityLiveTest
 //   node --experimental-transform-types tools/znajomi.mjs vectors   writes app/src/test/resources/chat-vectors.json anew
 // Needs Node 24 and the SlashClient repository: SLASHCLIENT=<folder>, by default next to this one.
 import { spawn } from 'node:child_process';
@@ -15,6 +15,7 @@ const pc = process.env.SLASHCLIENT ?? join(up, 'SlashClient');
 const load = (name) => import(pathToFileURL(join(pc, 'src/main', name)).href);
 const C = await load('chatCrypto.ts');
 const B = await load('chatBackup.ts');
+const { parseGifText } = await import(pathToFileURL(join(pc, 'src/shared/gifMessage.ts')).href);
 
 if (process.argv[2] === 'vectors') {
   const I = await load('chatImages.ts');
@@ -89,11 +90,19 @@ await ala.keys.setBackup('Haslo do proby 1');
 // Ola answers what she can read and trusts; Ala's PC says yes to the phone that is named so
 const done = new Set();
 const turn = async () => {
-  for (const m of (await ola.call('GET', `/v1/messages/${ala.id}?limit=40`)).messages) {
-    if (m.from !== ala.id || done.has(m.id)) continue;
-    done.add(m.id);
-    const got = C.isEncrypted(m.text) && ola.keys.openVerified(m.text, `${ala.id}|${ola.id}`, ala.id, await ola.senders(ala.id));
-    if (got && got.text.startsWith('ping')) await ola.say(ala.id, `${got.verified ? 'pong' : 'unverified'}${got.text.slice(4)}`);
+  const people = await ola.call('GET', '/v1/friends');
+  for (const p of people.incoming) await ola.call('POST', `/v1/friends/requests/${p.id}/accept`);
+  for (const { id } of people.friends) {
+    for (const m of (await ola.call('GET', `/v1/messages/${id}?limit=40`)).messages) {
+      // a changed one is read again
+      const version = `${m.id}/${m.editedAt ?? ''}`;
+      if (m.from !== id || done.has(version)) continue;
+      done.add(version);
+      const got = C.isEncrypted(m.text) && ola.keys.openVerified(m.text, `${id}|${ola.id}`, id, await ola.senders(id));
+      const gif = got && parseGifText(got.text);
+      if (gif) await ola.say(id, `gif ${gif.id} ${gif.t}`);
+      else if (got && got.text.startsWith('ping')) await ola.say(id, `${got.verified ? 'pong' : 'unverified'}${got.text.slice(4)}`);
+    }
   }
   const { devices } = await ala.call('GET', '/v1/chat-keys');
   const d = devices.find((x) => x.name === 'share' && x.handover === 'pending');
@@ -103,7 +112,7 @@ let stop = false;
 const loop = (async () => { while (!stop) { await turn().catch((e) => console.error('PC:', e.message)); await new Promise((r) => setTimeout(r, 400)); } })();
 
 const runner = process.env.GRADLE ?? (existsSync(join(here, '../g.sh')) ? '../g.sh' : './gradlew');
-const code = await new Promise((ok) => spawn(process.env.SHELL ?? 'bash', [runner, 'testDebugUnitTest', '--rerun', '--tests', 'SocialLiveTest'], { cwd: here, env: { ...process.env, SLASH_SERVER: url }, stdio: 'inherit' }).on('exit', ok));
+const code = await new Promise((ok) => spawn(process.env.SHELL ?? 'bash', [runner, 'testDebugUnitTest', '--rerun', '--tests', 'SocialLiveTest', '--tests', 'CommunityLiveTest'], { cwd: here, env: { ...process.env, SLASH_SERVER: url }, stdio: 'inherit' }).on('exit', ok));
 stop = true;
 await loop;
 console.log(code === 0 ? 'OK' : `failed (${code})`);
