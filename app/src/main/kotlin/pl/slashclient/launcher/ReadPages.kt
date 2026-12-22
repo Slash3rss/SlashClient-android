@@ -128,18 +128,6 @@ internal fun MainActivity.Rows(title: String, state: LazyListState = rememberLaz
         content()
     }
 
-@Composable
-internal fun <T> MainActivity.Chips(options: List<Pair<T, String>>, chosen: T, pick: (T) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-    for ((value, label) in options) {
-        val on = value == chosen
-        Text(
-            label, color = if (on) Ink else Muted, fontWeight = FontWeight.Bold,
-            modifier = Modifier.glass(24.dp, if (on) look.accent.copy(alpha = .25f) else Glass, if (on) look.accent.copy(alpha = .6f) else GlassEdge)
-                .clickable(role = Role.RadioButton) { pick(value) }.padding(horizontal = 16.dp, vertical = 12.dp),
-        )
-    }
-}
-
 /** What is being read; it keeps its place, so going back returns to it. */
 private class Reading(val title: String, val wiki: Wiki?, val anchor: String?, val load: () -> WikiPage) {
     var page by mutableStateOf<WikiPage?>(null)
