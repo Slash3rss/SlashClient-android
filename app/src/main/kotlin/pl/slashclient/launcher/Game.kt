@@ -23,6 +23,10 @@ class Settings(private val context: Context) {
     var seasonal: Boolean
         get() = prefs.getBoolean("seasonal", true)
         set(v) = prefs.edit().putBoolean("seasonal", v).apply()
+    /** How big everything in the launcher is, in percent of what Android would draw. */
+    var scale: Int
+        get() = prefs.getInt("scale", 88)
+        set(v) = prefs.edit().putInt("scale", v).apply()
     // a phone sold with 6 GB reports a little less
     var memory: Int
         get() = prefs.getInt("memory", if (totalMemory() <= 6L shl 30) 1536 else 2048)

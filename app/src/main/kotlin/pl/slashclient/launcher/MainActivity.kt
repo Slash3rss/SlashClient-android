@@ -3,8 +3,10 @@ package pl.slashclient.launcher
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -134,9 +136,21 @@ class MainActivity : ComponentActivity() {
     /** Where the game is to go right after it starts (LastPlace.arguments); empty for its own menu. */
     private var quick = emptyList<String>()
 
+    /** The whole activity is scaled, so dialogs and menus, which are windows of their own, are as well. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        applyOverrideConfiguration(Configuration().apply { densityDpi = base.resources.configuration.densityDpi * Settings(base).scale / 100 })
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBoolean("settings", screen == Screen.SETTINGS)
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         // the screen is always dark, also on a phone in light mode
+        if (state?.getBoolean("settings") == true) screen = Screen.SETTINGS // after a change of the scale
         SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
         chosen = Profiles.current(this)
         startSocial()
@@ -696,6 +710,10 @@ class MainActivity : ComponentActivity() {
         Card {
             Heading(Icon.PALETTE, t("Wygląd", "Look"))
             Toggle(t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), seasonal) { seasonal = it; s.seasonal = it; dress() }
+        }
+        Choice(Icon.SEARCH, t("Wielkość interfejsu", "Interface size"), t("Napisy i przyciski w launcherze. Gry nie zmienia.", "Text and buttons in the launcher. The game stays as it is."), listOf(80 to t("Mała", "Small"), 88 to t("Zwykła", "Normal"), 100 to t("Duża", "Large"), 115 to t("Bardzo duża", "Very large")), s.scale) {
+            // the screen is made anew, which would stop what is going on
+            if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.scale) { s.scale = it; recreate() }
         }
         Item(Icon.USER, t("Konta Microsoft", "Microsoft accounts"), accounts.joinToString { it.name }.ifEmpty { t("Brak konta", "No account") }) { screen = Screen.ACCOUNTS }
         Item(Icon.CONSOLE, t("Konsola", "Console"), t("Log ostatniej gry: szukaj w nim albo go udostępnij", "The last game's log: search it or share it")) { screen = Screen.CONSOLE }
