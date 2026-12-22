@@ -98,24 +98,7 @@ object Install {
         }
         report()
         if (needJava) unpackJava(context)
-        System.setProperty("http.maxConnections", "12")
-        val pool = Executors.newFixedThreadPool(12)
-        try {
-            val jobs: List<Future<*>> = todo.map { f ->
-                pool.submit {
-                    download(f, place(context.filesDir, profile, f.path)) { done.addAndGet(it.toLong()); report() }
-                }
-            }
-            for (j in jobs) {
-                try {
-                    j.get()
-                } catch (e: java.util.concurrent.ExecutionException) {
-                    throw e.cause ?: e
-                }
-            }
-        } finally {
-            pool.shutdownNow()
-        }
+        downloadAll(todo.map { it to place(context.filesDir, profile, it.path) }) { done.addAndGet(it.toLong()); report() }
         // an older Fabric API of ours next to the new one would stop the game
         val ours = files.map { place(context.filesDir, profile, it.path) }.toSet()
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
@@ -156,6 +139,24 @@ object Install {
         val part = File(to.path + ".part")
         context.assets.open(name).use { i -> part.outputStream().use { i.copyTo(it) } }
         part.replace(to)
+    }
+
+    /** Many files at once; the first one that fails stops the rest. */
+    fun downloadAll(files: List<Pair<GameFile, File>>, progress: (Int) -> Unit) {
+        System.setProperty("http.maxConnections", "12")
+        val pool = Executors.newFixedThreadPool(12)
+        try {
+            val jobs: List<Future<*>> = files.map { (f, to) -> pool.submit { download(f, to, progress) } }
+            for (j in jobs) {
+                try {
+                    j.get()
+                } catch (e: java.util.concurrent.ExecutionException) {
+                    throw e.cause ?: e
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     fun download(f: GameFile, to: File, progress: (Int) -> Unit) {

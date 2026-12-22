@@ -28,6 +28,10 @@
         <activity android:name=".GameActivity" android:exported="false" android:process=":game" android:launchMode="singleInstance"
             android:alwaysRetainTaskState="true" android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+        <!-- lends one screenshot or clip to the app the player shares it with -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
+        </provider>
         <service android:name=".InstallService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".GameService" android:exported="false" android:process=":game" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the running game connected to its server while the player is in another app" />

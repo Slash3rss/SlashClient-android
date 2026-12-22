@@ -2,6 +2,7 @@ package pl.slashclient.launcher
 
 import android.graphics.BitmapFactory
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -26,6 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -145,7 +148,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     }
     erase?.let { p ->
         Dialog(
-            t("Usunąć na zawsze?", "Erase for good?"), t("Światy, mody i ustawienia profilu „${p.name}” znikną z telefonu. Tego nie da się cofnąć.", "The worlds, mods and settings of “${p.name}” will be gone from the phone. This cannot be undone."),
+            t("Usunąć na zawsze?", "Erase for good?"), t("Światy (także ich kopie), mody i ustawienia profilu „${p.name}” znikną z telefonu. Tego nie da się cofnąć.", "The worlds (their copies too), mods and settings of “${p.name}” will be gone from the phone. This cannot be undone."),
             t("Usuń na zawsze", "Erase"), { erase = null; work(null, after = { round++ }) { Profiles.erase(filesDir, p) } }, t("Anuluj", "Cancel"), { erase = null },
         )
     }
@@ -153,58 +156,125 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
 
 // ---- mods
 
+/** Mods, resource packs and modpacks: what the profile has, and a search on Modrinth for more. */
 @Composable
 internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
+    var kind by remember { mutableStateOf(Kind.MODS) }
     var round by remember { mutableIntStateOf(0) }
-    val mods by produceState(emptyList<Mod>(), round, chosen) { value = withContext(Dispatchers.IO) { Mods.list(profile) } }
+    val mods by produceState(emptyList<Mod>(), round, chosen, kind) { value = if (kind == Kind.MODPACKS) emptyList() else withContext(Dispatchers.IO) { Mods.list(profile, kind) } }
     val added by produceState(emptySet<String>(), round, chosen) { value = withContext(Dispatchers.IO) { Mods.projects(profile) } }
+    // null until the player asks
+    var updates by remember(chosen, kind) { mutableStateOf<List<Update>?>(null) }
     var query by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf("") }
     var pages by remember { mutableIntStateOf(1) }
     var found by remember { mutableStateOf<List<Found>?>(null) }
     var trouble by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf<Mod?>(null) }
-    LaunchedEffect(asked, pages, version) {
+    var progress by remember { mutableStateOf("") }
+    val games = if (kind == Kind.MODPACKS) remember { Install.versions(this@ModsPage) } else listOf(version)
+    LaunchedEffect(asked, pages, version, kind) {
         trouble = false
         if (pages == 1) found = null
         try {
-            val more = withContext(Dispatchers.IO) { Mods.search(asked, version, (pages - 1) * 20) }
+            val more = withContext(Dispatchers.IO) { Mods.search(asked, kind, games, (pages - 1) * 20) }
             found = (found.orEmpty() + more).distinctBy { it.project }
         } catch (e: java.io.IOException) {
             trouble = true
         }
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) work(t("Mod dodany.", "Mod added."), after = { round++ }) {
-            val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "mod.jar"
-            Mods.add(this@ModsPage, profile, name) { contentResolver.openInputStream(uri)!! }
+    // Android slows the network down for an app behind a dark screen, and a modpack takes minutes
+    DisposableEffect(working) {
+        if (working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    /** A modpack becomes a new profile, which is then the chosen one. */
+    fun unpack(get: (File) -> Unit) {
+        var made: Profile? = null
+        progress = ""
+        work(null, after = {
+            made?.let {
+                choose(it)
+                screen = MainActivity.Screen.HOME
+                message = t("Paczka jest w nowym profilu „${it.name}”. Dotknij GRAJ.", "The modpack is in a new profile, “${it.name}”. Tap PLAY.")
+            }
+        }) {
+            val pack = File(cacheDir, "pack.mrpack")
+            try {
+                get(pack)
+                made = Modpacks.install(filesDir, pack, Install.versions(this@ModsPage)) { done, all -> progress = t(" ${done shr 20} z ${all shr 20} MB", " ${done shr 20} of ${all shr 20} MB") }
+            } finally {
+                pack.delete()
+            }
         }
     }
-    Text(t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone."), color = Muted, fontSize = 13.sp)
+    fun update(list: List<Update>) = work(t("Zaktualizowano.", "Updated."), after = { round++ }) {
+        for (u in list) {
+            Mods.install(cacheDir, profile, kind, u.project, u)
+            updates = updates?.minus(u)
+        }
+    }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && kind == Kind.MODPACKS) unpack { pack -> contentResolver.openInputStream(uri)!!.use { i -> pack.outputStream().use { i.copyTo(it) } } }
+        else if (uri != null) work(t("Dodano.", "Added."), after = { round++ }) {
+            val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: kind.type
+            Mods.add(cacheDir, profile, kind, name) { contentResolver.openInputStream(uri)!! }
+        }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        for ((k, label) in listOf(Kind.MODS to t("Mody", "Mods"), Kind.PACKS to t("Paczki zasobów", "Resource packs"), Kind.MODPACKS to t("Paczki modów", "Modpacks"))) Text(
+            label, color = if (k == kind) Ink else Muted, fontWeight = FontWeight.Bold,
+            modifier = Modifier.glass(24.dp, if (k == kind) look.accent.copy(alpha = .25f) else Glass, if (k == kind) look.accent.copy(alpha = .6f) else GlassEdge)
+                // not in the middle of a download, which goes on for the kind it began with
+                .clickable(role = Role.RadioButton, enabled = !working) { kind = k; pages = 1; asked = query }.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+    }
+    Text(
+        when (kind) {
+            Kind.MODS -> t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone.")
+            Kind.PACKS -> t("Paczki zasobów z profilu „${profile.name}”. Włączysz je w grze: Opcje, Paczki zasobów.", "Resource packs of the profile “${profile.name}”. Turn them on in the game: Options, Resource Packs.")
+            Kind.MODPACKS -> t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica i Minecrafta ${games.joinToString()}. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric and Minecraft ${games.joinToString()} work. Big packs written for computers may not start on a phone.")
+        },
+        color = Muted, fontSize = 13.sp,
+    )
     if (mods.isNotEmpty()) Card {
-        Heading(Icon.MODS, t("Dodane", "Added"))
+        Heading(if (kind == Kind.PACKS) Icon.PALETTE else Icon.MODS, t("Dodane", "Added"))
+        val due = updates.orEmpty().filter { u -> mods.any { it.key == u.file } }
         for (m in mods) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val u = due.firstOrNull { it.file == m.key }
             Column(Modifier.weight(1f)) {
                 Text(m.name, fontWeight = FontWeight.Bold, color = if (m.on) Ink else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(m.version, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (u != null) Text(t("Nowa wersja: ", "New version: ") + u.version.optString("version_number"), color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else if (m.version.isNotEmpty()) Text(m.version, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (u != null) Tool(Icon.UPDATE, t("Aktualizuj: ${m.name}", "Update: ${m.name}"), look.light) { update(listOf(u)) }
             Tool(Icon.DELETE, t("Usuń: ${m.name}", "Delete: ${m.name}")) { remove = m }
-            Switch(
+            if (kind == Kind.MODS) Switch(
                 m.on, { on -> work(null, after = { round++ }) { Mods.turn(m, on) } }, Modifier.semantics { contentDescription = m.name },
                 colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = .1f), uncheckedBorderColor = Color.Transparent),
             )
         }
+        if (due.isNotEmpty()) Primary(t("Aktualizuj wszystkie (${due.size})", "Update all (${due.size})"), Modifier.fillMaxWidth()) { update(due) }
+        else if (updates != null) Text(t("Wszystko, co jest na Modrinth, masz w najnowszej wersji.", "Everything that is on Modrinth is up to date."), color = Muted, fontSize = 13.sp)
+        else Item(Icon.UPDATE, t("Sprawdź aktualizacje", "Check for updates"), t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) { work(null) { updates = Mods.updates(profile, kind) } }
+        if (working) Text(t("Chwila…", "One moment…"), color = look.light)
     }
-    Item(Icon.IMPORT, t("Dodaj mod z pliku", "Add a mod from a file"), t("Plik .jar z telefonu", "A .jar file on the phone")) { pick.launch(arrayOf("*/*")) }
+    val (from, note) = when (kind) {
+        Kind.MODS -> t("Dodaj mod z pliku", "Add a mod from a file") to t("Plik .jar z telefonu", "A .jar file on the phone")
+        Kind.PACKS -> t("Dodaj paczkę z pliku", "Add a pack from a file") to t("Plik .zip z telefonu", "A .zip file on the phone")
+        Kind.MODPACKS -> t("Wczytaj paczkę z pliku", "Open a modpack file") to t("Plik .mrpack z telefonu", "A .mrpack file on the phone")
+    }
+    Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
     Card {
         Heading(Icon.SEARCH, t("Szukaj na Modrinth", "Search on Modrinth"))
-        Field(query, t("Nazwa moda", "Name of a mod"), onDone = { pages = 1; asked = query }) { query = it }
+        Field(query, t("Nazwa", "Name"), onDone = { pages = 1; asked = query }) { query = it }
         val list = found
         when {
             trouble -> Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet i szukaj jeszcze raz.", "Modrinth could not be reached. Check your connection and search again."), color = Bad)
             list == null -> Text(t("Szukam…", "Searching…"), color = Muted)
-            list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta $version.", "Nothing found for Minecraft $version."), color = Muted)
+            list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta ${games.joinToString()}.", "Nothing found for Minecraft ${games.joinToString()}."), color = Muted)
         }
+        if (working) Text(t("Pobieranie…", "Downloading…") + progress, color = look.light)
         for (f in list.orEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Remote(f.icon, Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {
@@ -212,13 +282,19 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                 Text(f.text, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (f.project in added) Icon(Icon.DONE, look.light)
-            else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) { work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(this@ModsPage, profile, f.project) } }
+            else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) {
+                if (kind == Kind.MODPACKS) unpack { pack ->
+                    val all = Mods.versions(f.project, kind, games)
+                    val v = all.firstOrNull { it.optString("version_type") == "release" } ?: all.firstOrNull() ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
+                    Mods.download(v, pack, kind.end)
+                }
+                else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, profile, kind, f.project) }
+            }
         }
         if (list != null && list.size >= pages * 20 - 1) Item(Icon.DOWN, t("Pokaż więcej", "Show more"), "") { pages++ }
-        if (working) Text(t("Pobieranie…", "Downloading…"), color = look.light)
     }
     remove?.let { m ->
-        Dialog(t("Usunąć mod?", "Delete the mod?"), m.name, t("Usuń", "Delete"), { remove = null; work(null, after = { round++ }) { m.file.delete() } }, t("Anuluj", "Cancel"), { remove = null })
+        Dialog(t("Usunąć z profilu?", "Delete from the profile?"), m.name, t("Usuń", "Delete"), { remove = null; work(null, after = { round++ }) { m.file.deleteRecursively() } }, t("Anuluj", "Cancel"), { remove = null })
     }
 }
 

@@ -41,10 +41,12 @@ object Profiles {
         return p
     }
 
-    fun create(files: File, name: String, version: String): Profile {
+    fun create(files: File, name: String, version: String) = save(Profile(next(files), version, name.trim().ifEmpty { "Minecraft $version" }, false))
+
+    /** The folder of the next new profile. */
+    fun next(files: File): File {
         val root = File(files, "profiles")
-        val n = (root.listFiles().orEmpty().maxOfOrNull { it.name.toIntOrNull() ?: 0 } ?: 0) + 1
-        return save(Profile(File(root, "$n"), version, name.trim().ifEmpty { "Minecraft $version" }, false))
+        return File(root, "${(root.listFiles().orEmpty().maxOfOrNull { it.name.toIntOrNull() ?: 0 } ?: 0) + 1}")
     }
 
     fun rename(p: Profile, name: String) = save(Profile(p.dir, p.version, name.trim().ifEmpty { "Minecraft ${p.version}" }, p.deleted))

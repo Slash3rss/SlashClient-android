@@ -8,6 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
@@ -166,6 +168,9 @@ object Game {
     fun clean(log: String) = log.replace(Regex("eyJ[\\w-]+\\.[\\w.-]+"), "[token]").replace(Regex("(?i)(accessToken[\"'=:, ]+)[^\\s,\"']+"), "$1[token]")
 }
 
+/** A world as it was at `at`, in a zip. */
+class Backup(val file: File, val world: String, val at: Long)
+
 /** The player's worlds as zip files, to keep or to move to a PC and back. */
 object Worlds {
     fun dir(context: Context) = File(Install.gameDir(context), "saves")
@@ -181,6 +186,41 @@ object Worlds {
         }
     }
 
+    /** Copies of worlds in the profile; the game's own "make a backup" puts them in the same folder, named the same way. */
+    fun backups(profile: Profile): List<Backup> = File(profile.dir, "backups").listFiles { f -> f.name.endsWith(".zip") }.orEmpty()
+        .map { f -> Backup(f, f.name.removeSuffix(".zip").replace(Regex("^\\d{4}(-\\d\\d){2}_\\d\\d(-\\d\\d){2}_"), ""), f.lastModified()) }.sortedByDescending { it.at }
+
+    fun backup(profile: Profile, world: File) {
+        val dir = File(profile.dir, "backups").apply { mkdirs() }
+        val part = File(dir, "world.part")
+        try {
+            part.outputStream().use { export(world, it) }
+            part.replace(File(dir, "${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))}_${world.name}.zip"))
+        } finally {
+            part.delete()
+        }
+    }
+
+    /**
+     * Brings a copy back as one more world, or with `instead` under the name of the world it was made of. That one is never
+     * lost: it stays in the list under a new name. Returns the name of the world brought back.
+     */
+    fun restore(profile: Profile, b: Backup, instead: Boolean): String {
+        val saves = File(profile.dir, "saves")
+        val name = import(saves) { b.file.inputStream() }
+        val now = File(saves, b.world)
+        if (!instead || name == b.world || !now.exists()) return name
+        val kept = File(saves, free(saves, b.world + t(" (sprzed przywrócenia)", " (before restoring)")))
+        if (!now.renameTo(kept)) throw IOException("world not moved")
+        if (!File(saves, name).renameTo(now)) {
+            kept.renameTo(now)
+            throw IOException("world not moved")
+        }
+        return b.world
+    }
+
+    private fun free(saves: File, wanted: String) = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted ($it)" }.first { !File(saves, it).exists() }
+
     /** Adds the world from a zip under a free name; a world already here is never written over. Returns the name. */
     fun import(saves: File, open: () -> InputStream): String {
         val level = java.util.zip.ZipInputStream(open().buffered()).use { zip ->
@@ -188,7 +228,7 @@ object Worlds {
         } ?: throw Problem(t("W tym pliku nie ma świata Minecrafta.", "There is no Minecraft world in this file."))
         val prefix = level.removeSuffix("level.dat")
         val wanted = prefix.trimEnd('/').substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N} ._()-]"), "_").trim('.', ' ').ifEmpty { t("Świat", "World") }
-        val name = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted ($it)" }.first { !File(saves, it).exists() }
+        val name = free(saves, wanted)
         val part = File(saves.parentFile, "world.part")
         part.deleteRecursively()
         try {

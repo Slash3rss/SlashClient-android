@@ -81,6 +81,10 @@ object Icon {
     const val UNDO = "\uf2ea"
     const val EDIT = "\uf304"
     const val DONE = "\uf00c"
+    const val UPDATE = "\uf021"
+    const val BACKUP = "\uf187"
+    const val GALLERY = "\uf302"
+    const val MODPACK = "\uf466"
 }
 
 @Composable

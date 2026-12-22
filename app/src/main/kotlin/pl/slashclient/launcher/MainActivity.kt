@@ -13,10 +13,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,7 +60,6 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, LICENCES }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -351,6 +348,7 @@ class MainActivity : ComponentActivity() {
         Screen.PROFILES -> ProfilesPage()
         Screen.MODS -> ModsPage()
         Screen.SKIN -> SkinPage()
+        Screen.GALLERY -> GalleryPage()
         Screen.LICENCES -> Licences()
     }
 
@@ -369,6 +367,7 @@ class MainActivity : ComponentActivity() {
         Triple(Icon.PROFILES, t("Profile", "Profiles")) { screen = Screen.PROFILES },
         Triple(Icon.MODS, t("Mody", "Mods")) { screen = Screen.MODS },
         Triple(Icon.WORLDS, t("Światy", "Worlds")) { screen = Screen.WORLDS },
+        Triple(Icon.GALLERY, t("Galeria", "Gallery")) { screen = Screen.GALLERY },
         Triple(Icon.SKIN, "Skin") { screen = Screen.SKIN },
         Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
         Triple(Icon.FRIENDS, t("Znajomi", "Friends")) { open("https://slashclient.pl/app/") },
@@ -380,6 +379,7 @@ class MainActivity : ComponentActivity() {
         Screen.MODS -> icon == Icon.MODS
         Screen.WORLDS -> icon == Icon.WORLDS
         Screen.SKIN -> icon == Icon.SKIN
+        Screen.GALLERY -> icon == Icon.GALLERY
         Screen.SETTINGS, Screen.LICENCES -> icon == Icon.SETTINGS
         Screen.HOME -> false
     }
@@ -629,23 +629,6 @@ class MainActivity : ComponentActivity() {
     internal fun Toggle(title: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
         Switch(on, set, colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = .1f), uncheckedBorderColor = Color.Transparent))
-    }
-
-    @Composable
-    internal fun WorldsPage() = Page(t("Światy", "Worlds")) {
-        var chosen by remember { mutableStateOf<File?>(null) }
-        LaunchedEffect(Unit) { readWorlds() }
-        val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            val w = chosen
-            if (uri != null && w != null) work(t("Świat zapisany.", "World saved."), after = ::readWorlds) { contentResolver.openOutputStream(uri, "wt")!!.use { Worlds.export(w, it) } }
-        }
-        val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) work(t("Świat dodany.", "World added."), after = ::readWorlds) { Worlds.import(Worlds.dir(this@MainActivity)) { contentResolver.openInputStream(uri)!! } }
-        }
-        Text(t("Światy z profilu „${profile.name}”. Każdy profil ma osobne.", "Worlds of the profile “${profile.name}”. Every profile has its own."), color = Muted, fontSize = 13.sp)
-        Item(Icon.IMPORT, t("Wczytaj świat z pliku ZIP", "Add a world from a ZIP file"), t("Nie nadpisze światów, które już masz", "Never writes over the worlds you have")) { load.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
-        for (w in worlds) Item(Icon.WORLDS, w.name, t("Dotknij, żeby zapisać do pliku", "Tap to save to a file")) { chosen = w; save.launch("${w.name}.zip") }
-        if (worlds.isEmpty()) Text(t("Nie masz jeszcze żadnego świata.", "You have no worlds yet."), color = Muted)
     }
 
     @Composable

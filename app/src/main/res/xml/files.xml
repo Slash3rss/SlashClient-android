@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only folders of profiles: the player's account and settings are elsewhere and can never be shared. -->
+<paths>
+    <files-path name="profiles" path="profiles/" />
+    <files-path name="game" path="game/" />
+    <files-path name="versions" path="versions/" />
+</paths>
