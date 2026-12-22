@@ -225,13 +225,9 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             TextButton({ talk { it.noticeSeen(n) } }) { Text("OK", color = Muted) }
         }
     }
-    Item(Icon.TROPHY, t("Osiągnięcia i wyzwania", "Achievements and challenges"), t("Nagrody, zaproszenia i Twój profil gracza", "Rewards, invites and your player profile")) { player = null; screen = MainActivity.Screen.REWARDS }
     if (state.keys?.revoked == true) RevokedCard()
     val clans by s.clans.state.collectAsState()
     val communities by s.communities.state.collectAsState()
-    communities?.let { c -> Item(Icon.COMMUNITY, t("Społeczności", "Communities") + (state.badges["communities"]?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), c.list.joinToString { it.name }.ifEmpty { t("Duże czaty na wspólny temat", "Big chats about one thing") }) { screen = MainActivity.Screen.COMMUNITIES } }
-    clans?.let { c -> Item(Icon.CLAN, t("Klan", "Clan") + if (c.invites.isEmpty()) "" else " (${c.invites.size})", c.clan?.let { "[${it.tag}] ${it.name}" } ?: t("Załóż klan albo przyjmij zaproszenie", "Start a clan or accept an invitation")) { screen = MainActivity.Screen.CLAN } }
-    PartyCard(state)
     if (state.incoming.isNotEmpty()) Card {
         Heading(Icon.INVITE, t("Zaproszenia", "Invitations"))
         for (p in state.incoming) PersonRow(p, "@${p.handle}") {
@@ -250,28 +246,6 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             query = ""
             message = if (friends) t("Jesteście teraz znajomymi.", "You are friends now.") else t("Wysłano zaproszenie do $nick.", "Invited $nick.")
         }
-    }
-    val groups = state.groups.filter { it.name.contains(nick, true) }.sortedByDescending { it.lastAt }
-    if (groups.isNotEmpty() || state.newGroups && state.friends.isNotEmpty()) Card {
-        Heading(Icon.GROUP, t("Grupy", "Groups"))
-        for (g in groups) Row(
-            Modifier.fillMaxWidth().clip(CircleShape).clickable(role = Role.Button) { openChat(g.id, true) }.padding(vertical = 4.dp),
-            Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(40.dp).glass(10.dp, Well), Alignment.Center) { Icon(if (g.clan) Icon.CLAN else Icon.GROUP, look.light) }
-            Names(g.name, g.members.joinToString { it.name })
-            Unread(g.unread)
-        }
-        if (grouping) {
-            var name by remember { mutableStateOf("") }
-            var picked by remember { mutableStateOf(emptySet<String>()) }
-            Field(name, t("Nazwa grupy", "Group name")) { name = it.take(32) }
-            Picks(state.friends, picked) { picked = it }
-            Primary(t("Utwórz grupę", "Create the group"), Modifier.fillMaxWidth()) {
-                if (name.isBlank() || picked.isEmpty()) message = t("Podaj nazwę i wybierz znajomych.", "Give a name and pick friends.")
-                else talk { val id = it.newGroup(name.trim(), picked); grouping = false; openChat(id, true) }
-            }
-        } else if (state.newGroups && state.friends.isNotEmpty()) TextButton({ grouping = true }) { Text(t("Nowa grupa", "New group")) }
     }
     val friends = state.friends.filter { it.name.contains(nick, true) || it.handle.contains(nick, true) }
         .sortedWith(compareBy<Friend> { if (it.playing) 0 else if (it.offline) 3 else if (it.dot() == Online) 1 else 2 }.thenByDescending { it.lastAt }.thenBy { it.name.lowercase() })
@@ -301,6 +275,32 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             }
         }
     }
+    PartyCard(state)
+    val groups = state.groups.filter { it.name.contains(nick, true) }.sortedByDescending { it.lastAt }
+    if (groups.isNotEmpty() || state.newGroups && state.friends.isNotEmpty()) Card {
+        Heading(Icon.GROUP, t("Grupy", "Groups"))
+        for (g in groups) Row(
+            Modifier.fillMaxWidth().clip(CircleShape).clickable(role = Role.Button) { openChat(g.id, true) }.padding(vertical = 4.dp),
+            Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(40.dp).glass(10.dp, Well), Alignment.Center) { Icon(if (g.clan) Icon.CLAN else Icon.GROUP, look.light) }
+            Names(g.name, g.members.joinToString { it.name })
+            Unread(g.unread)
+        }
+        if (grouping) {
+            var name by remember { mutableStateOf("") }
+            var picked by remember { mutableStateOf(emptySet<String>()) }
+            Field(name, t("Nazwa grupy", "Group name")) { name = it.take(32) }
+            Picks(state.friends, picked) { picked = it }
+            Primary(t("Utwórz grupę", "Create the group"), Modifier.fillMaxWidth()) {
+                if (name.isBlank() || picked.isEmpty()) message = t("Podaj nazwę i wybierz znajomych.", "Give a name and pick friends.")
+                else talk { val id = it.newGroup(name.trim(), picked); grouping = false; openChat(id, true) }
+            }
+        } else if (state.newGroups && state.friends.isNotEmpty()) TextButton({ grouping = true }) { Text(t("Nowa grupa", "New group")) }
+    }
+    communities?.let { c -> Item(Icon.COMMUNITY, t("Społeczności", "Communities") + (state.badges["communities"]?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), c.list.joinToString { it.name }.ifEmpty { t("Duże czaty na wspólny temat", "Big chats about one thing") }) { screen = MainActivity.Screen.COMMUNITIES } }
+    clans?.let { c -> Item(Icon.CLAN, t("Klan", "Clan") + if (c.invites.isEmpty()) "" else " (${c.invites.size})", c.clan?.let { "[${it.tag}] ${it.name}" } ?: t("Załóż klan albo przyjmij zaproszenie", "Start a clan or accept an invitation")) { screen = MainActivity.Screen.CLAN } }
+    Item(Icon.TROPHY, t("Osiągnięcia i wyzwania", "Achievements and challenges"), t("Nagrody, zaproszenia i Twój profil gracza", "Rewards, invites and your player profile")) { player = null; screen = MainActivity.Screen.REWARDS }
     if (state.outgoing.isNotEmpty()) Card {
         Heading(Icon.INVITE, t("Wysłane zaproszenia", "Invitations sent"))
         for (p in state.outgoing) PersonRow(p, "@${p.handle}") { Tool(Icon.CLOSE, t("Cofnij: ${p.name}", "Take back: ${p.name}")) { talk { it.decline(p) } } }
