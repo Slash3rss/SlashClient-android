@@ -59,27 +59,32 @@ object Install {
     }
 
     /** Libraries and sounds, which the versions share. 26.3 also has its own files here, from when it was the only one. */
-    fun shared(context: Context) = File(context.filesDir, "game")
+    fun shared(files: File) = File(files, "game")
+    fun shared(context: Context) = shared(context.filesDir)
 
-    /** The version's own folder: its worlds, settings and mods. Apart, because a newer game changes a world for good. */
-    fun gameDir(context: Context, version: String = Settings(context).version) =
-        if (version == "26.3") shared(context) else File(context.filesDir, "versions/$version")
+    /** The version's game itself; from before there were profiles, also its worlds and settings. */
+    fun versionDir(files: File, version: String) = if (version == "26.3") shared(files) else File(files, "versions/$version")
 
-    fun place(shared: File, own: File, path: String) = File(if (path.startsWith("assets/") || path.startsWith("libraries/")) shared else own, path)
+    /** The chosen profile's worlds, settings and mods. */
+    fun gameDir(context: Context) = Profiles.current(context).dir
+
+    fun place(files: File, profile: Profile, path: String) = File(
+        if (path.startsWith("assets/") || path.startsWith("libraries/")) shared(files) else if (path == "client.jar") versionDir(files, profile.version) else profile.dir, path,
+    )
     fun javaDir(context: Context) = File(context.filesDir, "jre")
 
     fun files(context: Context, version: String) = context.assets.open("versions/$version/files.txt").bufferedReader().readLines().filter { it.isNotBlank() }.map(::GameFile)
 
     /** A file gets its name only after its hash was checked, so its size is enough to know it is whole. */
-    fun missing(shared: File, own: File, files: List<GameFile>) = files.filter { place(shared, own, it.path).length() != it.size }
+    fun missing(files: File, profile: Profile, list: List<GameFile>) = list.filter { place(files, profile, it.path).length() != it.size }
 
-    fun missing(context: Context, version: String) = missing(shared(context), gameDir(context, version), files(context, version))
+    fun missing(context: Context, profile: Profile) = missing(context.filesDir, profile, files(context, profile.version))
 
     /** Downloads what is missing and unpacks Java; blocks until done. Interrupted, it goes on from the last whole file. */
-    fun run(context: Context, version: String) {
-        val dir = gameDir(context, version)
-        val files = files(context, version)
-        val todo = missing(context, version)
+    fun run(context: Context, profile: Profile) {
+        val dir = profile.dir
+        val files = files(context, profile.version)
+        val todo = missing(context, profile)
         val left = todo.sumOf { it.size }
         val total = files.sumOf { it.size }
         val needJava = !javaReady(context)
@@ -98,7 +103,7 @@ object Install {
         try {
             val jobs: List<Future<*>> = todo.map { f ->
                 pool.submit {
-                    download(f, place(shared(context), dir, f.path)) { done.addAndGet(it.toLong()); report() }
+                    download(f, place(context.filesDir, profile, f.path)) { done.addAndGet(it.toLong()); report() }
                 }
             }
             for (j in jobs) {
@@ -112,12 +117,13 @@ object Install {
             pool.shutdownNow()
         }
         // an older Fabric API of ours next to the new one would stop the game
-        val ours = files.map { File(dir, it.path) }.toSet()
+        val ours = files.map { place(context.filesDir, profile, it.path) }.toSet()
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
-        copyAsset(context, "versions/$version/slashclient-hud.jar", File(dir, "mods/slashclient-hud.jar"))
+        copyAsset(context, "versions/${profile.version}/slashclient-hud.jar", File(dir, "mods/slashclient-hud.jar"))
         copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
-        // a new version starts with the servers and settings of the newest older one the player has
-        versions(context).filter { versionOrder.compare(it, version) < 0 }.map { gameDir(context, it) }.firstOrNull { File(it, "options.txt").exists() }?.let { old ->
+        // a new profile starts with the servers and settings of the one played last; those of a newer game it could not read
+        Profiles.visible(context).filter { it != profile && versionOrder.compare(it.version, profile.version) <= 0 }.map { it.dir }
+            .filter { File(it, "options.txt").exists() }.maxByOrNull { File(it, "options.txt").lastModified() }?.let { old ->
             for (name in listOf("options.txt", "servers.dat", "config/slashclient-hud.json")) {
                 val from = File(old, name)
                 val to = File(dir, name)
@@ -128,8 +134,8 @@ object Install {
     }
 
     /** Everything is on the phone and from this version of the app. */
-    fun ready(context: Context, version: String) = javaReady(context) && marker(gameDir(context, version)).let { it.exists() && it.readText() == build(context) } &&
-        missing(context, version).isEmpty()
+    fun ready(context: Context, profile: Profile) = javaReady(context) && marker(profile.dir).let { it.exists() && it.readText() == build(context) } &&
+        missing(context, profile).isEmpty()
 
     private fun marker(dir: File) = File(dir, "installed")
     private fun build(context: Context) = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
@@ -152,7 +158,7 @@ object Install {
         part.replace(to)
     }
 
-    private fun download(f: GameFile, to: File, progress: (Int) -> Unit) {
+    fun download(f: GameFile, to: File, progress: (Int) -> Unit) {
         var tries = 0
         while (true) {
             var got = 0
@@ -232,7 +238,7 @@ class InstallService : Service() {
         Install.state.value = Install.State.Working(0, 0)
         Thread {
             Install.state.value = try {
-                Install.run(this, Settings(this).version)
+                Install.run(this, Profiles.current(this))
                 Install.State.Ready
             } catch (e: Problem) {
                 Install.State.Failed(e.message!!)

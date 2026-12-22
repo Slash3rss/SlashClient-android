@@ -1,6 +1,6 @@
 # SlashClient na Androida
 
-Launcher Minecraft Java (26.4.1 i 26.3) na telefon z Fabric i modem SlashClient: logowanie Microsoft, pobieranie gry, sterowanie
+Launcher Minecraft Java (26.4.1, 26.4 i 26.3) na telefon z Fabric i modem SlashClient: logowanie Microsoft, pobieranie gry, sterowanie
 dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launcherów. Opis:
 `docs/superpowers/specs/2026-12-22-pierwsza-wersja-design.md`.
 

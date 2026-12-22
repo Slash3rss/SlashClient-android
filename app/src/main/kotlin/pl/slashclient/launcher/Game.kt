@@ -17,15 +17,11 @@ class Settings(private val context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private fun totalMemory() = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
 
-    // a phone sold with 6 GB reports a little less
-    /** The game version to play. A player from before there was a choice stays with 26.3 and their worlds. */
-    var version: String
-        get() = Install.versions(context).let { all -> prefs.getString("version", null)?.takeIf { it in all } ?: if (File(Install.shared(context), "client.jar").exists()) "26.3" else all.first() }
-        set(v) = prefs.edit().putString("version", v).apply()
     /** Colours of the time of year, like in the launcher on a PC. */
     var seasonal: Boolean
         get() = prefs.getBoolean("seasonal", true)
         set(v) = prefs.edit().putBoolean("seasonal", v).apply()
+    // a phone sold with 6 GB reports a little less
     var memory: Int
         get() = prefs.getInt("memory", if (totalMemory() <= 6L shl 30) 1536 else 2048)
         set(v) = prefs.edit().putInt("memory", v).apply()
@@ -108,13 +104,14 @@ object Game {
 
     /** What native/game.cpp takes: log file, Java home, working folder, main class, Java's options, "--", the game's arguments. */
     fun arguments(context: Context, account: Account, width: Int, height: Int, dns: File): Array<String> {
-        val version = Settings(context).version
-        val dir = Install.gameDir(context, version)
+        val profile = Profiles.current(context)
+        val version = profile.version
+        val dir = profile.dir
         val shared = Install.shared(context)
         val libs = context.applicationInfo.nativeLibraryDir
         val launch = JSONObject(context.assets.open("versions/$version/launch.json").bufferedReader().readText())
         val jars = launch.getJSONArray("classpath")
-        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:") { Install.place(shared, dir, jars.getString(it)).path }
+        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:") { Install.place(context.filesDir, profile, jars.getString(it)).path }
         return arrayOf(
             log(context).path, Install.javaDir(context).path, dir.path, "pl/slashclient/boot/Main",
             "-Djava.class.path=$classpath",

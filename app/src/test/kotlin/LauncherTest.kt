@@ -48,17 +48,55 @@ class LauncherTest {
     fun missingFilesAreFoundBySize() {
         File(dir, "a").writeText("12345")
         val files = listOf("x 5 a http://h/a", "x 6 a http://h/a", "x 1 b http://h/b").map(::GameFile)
-        assertEquals(listOf(6L, 1L), Install.missing(dir, dir, files).map { it.size })
+        assertEquals(listOf(6L, 1L), Install.missing(dir, Profile(dir, "26.3", "", false), files).map { it.size })
     }
 
     @Test
-    fun versionsShareSoundsButNotWorlds() {
-        val own = File(dir, "own")
-        assertEquals(File(dir, "assets/objects/ab"), Install.place(dir, own, "assets/objects/ab"))
-        assertEquals(File(dir, "libraries/a.jar"), Install.place(dir, own, "libraries/a.jar"))
-        assertEquals(File(own, "client.jar"), Install.place(dir, own, "client.jar"))
-        assertEquals(File(own, "mods/x.jar"), Install.place(dir, own, "mods/x.jar"))
+    fun profilesShareTheGameButNotWorlds() {
+        val old = Profile(File(dir, "game"), "26.3", "a", false)
+        val new = Profile(File(dir, "profiles/1"), "26.4.1", "b", false)
+        assertEquals(File(dir, "game/assets/objects/ab"), Install.place(dir, new, "assets/objects/ab"))
+        assertEquals(File(dir, "game/client.jar"), Install.place(dir, old, "client.jar"))
+        assertEquals(File(dir, "versions/26.4.1/client.jar"), Install.place(dir, new, "client.jar"))
+        assertEquals(File(dir, "profiles/1/mods/x.jar"), Install.place(dir, new, "mods/x.jar"))
         assertEquals(listOf("26.10", "26.4.1", "26.4", "26.3"), listOf("26.3", "26.4.1", "26.10", "26.4").sortedWith(compareByDescending(Install.versionOrder) { it }))
+    }
+
+    @Test
+    fun worldsFromBeforeProfilesBecomeOne() {
+        val files = Files.createTempDirectory("files").toFile()
+        val versions = listOf("26.4.1", "26.3")
+        File(files, "game/saves/w").mkdirs()
+        File(files, "game/options.txt").writeText("lang:pl_pl")
+        // only the game of a version, which other profiles use, is no profile
+        File(files, "versions/26.4.1").mkdirs()
+        File(files, "versions/26.4.1/client.jar").writeText("x")
+        val first = Profiles.all(files, versions).single()
+        assertEquals("26.3 Minecraft 26.3", "${first.version} ${first.name}")
+        val second = Profiles.create(files, " Z modami ", "26.4.1")
+        assertEquals(listOf("Minecraft 26.3", "Z modami"), Profiles.all(files, versions).map { it.name })
+        Profiles.rename(first, "Stary")
+        val gone = Profiles.delete(Profiles.all(files, versions).first { it.name == "Stary" })
+        assertTrue(gone.deleted && File(files, "game/saves/w").exists())
+        File(files, "game/client.jar").writeText("x")
+        File(files, "game/assets").mkdirs()
+        Profiles.erase(files, gone)
+        assertTrue(File(files, "game/client.jar").exists() && File(files, "game/assets").exists() && !File(files, "game/saves").exists())
+        Profiles.erase(files, second)
+        assertEquals(0, Profiles.all(files, versions).size)
+        assertTrue(!second.dir.exists() && File(files, "versions/26.4.1/client.jar").exists())
+    }
+
+    @Test
+    fun modsAreListedAndSwitched() {
+        val p = Profiles.create(Files.createTempDirectory("files").toFile(), "", "26.3")
+        File(p.dir, "mods").mkdirs()
+        File(p.dir, "mods/a.jar").writeBytes(zip("fabric.mod.json" to """{"id":"a","name":"Ala","version":"1"}"""))
+        File(p.dir, "mods/fabric-api-1.jar").writeBytes(zip("fabric.mod.json" to """{"id":"fabric-api"}"""))
+        File(p.dir, "mods/zly.jar").writeText("nie zip")
+        assertEquals(listOf("Ala", "zly.jar"), Mods.list(p).map { it.name })
+        Mods.turn(Mods.list(p).first(), false)
+        assertTrue(!Mods.list(p).first().on && File(p.dir, "mods/a.jar.disabled").exists())
     }
 
     @Test

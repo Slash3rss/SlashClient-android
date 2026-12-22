@@ -3,7 +3,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { execFileSync } from 'node:child_process';
 const [abi, mods] = process.argv.slice(2), LOADER = '0.20.1';
 // only versions that draw with Vulkan through SDL can run here; the version -> its Fabric API
-const VERSIONS = { '26.4.1': '0.170.0+26.4.1', '26.3': '0.170.0+26.3' };
+const VERSIONS = { '26.4.1': '0.170.0+26.4.1', '26.4': '0.169.4+26.4', '26.3': '0.170.0+26.3' };
 const JDK = 'C:/Program Files/Eclipse Adoptium/jdk-25.0.1.8-hotspot/bin', run = (c, ...a) => execFileSync(c, a, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1e9 });
 const out = 'build/assets/common'; fs.mkdirSync(out, { recursive: true });
 const json = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); };

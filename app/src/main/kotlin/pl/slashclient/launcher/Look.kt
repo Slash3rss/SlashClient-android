@@ -72,6 +72,15 @@ object Icon {
     const val MEMORY = "\uf538"
     const val LOOK = "\uf245"
     const val PALETTE = "\uf53f"
+    const val PROFILES = "\uf5fd"
+    const val MODS = "\uf12e"
+    const val SKIN = "\uf553"
+    const val DELETE = "\uf1f8"
+    const val ADD = "\uf067"
+    const val SEARCH = "\uf002"
+    const val UNDO = "\uf2ea"
+    const val EDIT = "\uf304"
+    const val DONE = "\uf00c"
 }
 
 @Composable

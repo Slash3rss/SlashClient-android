@@ -101,33 +101,37 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private enum class Screen { HOME, SETTINGS, WORLDS, LICENCES }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, LICENCES }
 
-    private var screen by mutableStateOf(Screen.HOME)
-    private var account by mutableStateOf<Account?>(null)
-    private var code by mutableStateOf<DeviceCode?>(null)
-    private var message by mutableStateOf<String?>(null)
-    private var crashed by mutableStateOf(false)
-    private var ready by mutableStateOf(false)
+    internal var screen by mutableStateOf(Screen.HOME)
+    internal var account by mutableStateOf<Account?>(null)
+    internal var code by mutableStateOf<DeviceCode?>(null)
+    internal var message by mutableStateOf<String?>(null)
+    internal var crashed by mutableStateOf(false)
+    internal var ready by mutableStateOf(false)
     /** What is saved on the phone was read; before that, "sign in" could show to a player who is signed in. */
-    private var loaded by mutableStateOf(false)
-    private var starting by mutableStateOf(false)
-    private var ask by mutableStateOf<Pair<String, () -> Unit>?>(null)
-    private var version by mutableStateOf("")
-    private var look by mutableStateOf(Look.USUAL)
-    private var worlds by mutableStateOf<List<File>>(emptyList())
-    private var signIn: Job? = null
+    internal var loaded by mutableStateOf(false)
+    internal var starting by mutableStateOf(false)
+    internal var ask by mutableStateOf<Pair<String, () -> Unit>?>(null)
+    internal var chosen by mutableStateOf<Profile?>(null)
+    internal val profile get() = chosen!!
+    internal val version get() = profile.version
+    internal var look by mutableStateOf(Look.USUAL)
+    internal var worlds by mutableStateOf<List<File>>(emptyList())
+    /** Something from work() is going on. */
+    internal var working by mutableStateOf(false)
+    internal var signIn: Job? = null
     /** The player tapped Play and waits: the game starts by itself after the download. */
-    private var playNext = false
+    internal var playNext = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         // the screen is always dark, also on a phone in light mode
         SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
-        version = Settings(this).version
+        chosen = Profiles.current(this)
         lifecycleScope.launch(Dispatchers.IO) {
             val a = Accounts.load(this@MainActivity)
-            val r = Install.ready(this@MainActivity, version)
+            val r = Install.ready(this@MainActivity, profile)
             withContext(Dispatchers.Main) { account = a; ready = r; loaded = true }
         }
         lifecycleScope.launch {
@@ -148,27 +152,32 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Android starts the game only from an app in front, so a download that ended elsewhere waits for the player to come back. */
-    private fun playIfWaiting() {
+    internal fun playIfWaiting() {
         if (!playNext || !ready || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         playNext = false
         play()
     }
 
-    private fun dress() {
+    internal fun dress() {
         look = if (Settings(this).seasonal) Look.of(LocalDate.now()) else Look.USUAL
     }
 
-    private fun choose(v: String) {
-        if (Install.state.value is Install.State.Working || Game.running(this)) {
-            message = if (Game.running(this)) t("Najpierw wyjdź z gry.", "Leave the game first.") else t("Poczekaj na koniec pobierania.", "Wait for the download to end.")
-            return
-        }
-        Settings(this).version = v
+    /** Not while files of a profile are in use. */
+    internal fun busy(): Boolean {
+        if (Game.running(this)) message = t("Najpierw wyjdź z gry.", "Leave the game first.")
+        else if (Install.state.value is Install.State.Working) message = t("Poczekaj na koniec pobierania.", "Wait for the download to end.")
+        else return false
+        return true
+    }
+
+    internal fun choose(p: Profile) {
+        if (busy()) return
+        Profiles.choose(this, p)
         Install.state.value = Install.State.Idle
-        version = v
+        chosen = p
         loaded = false
         lifecycleScope.launch {
-            ready = withContext(Dispatchers.IO) { Install.ready(this@MainActivity, v) }
+            ready = withContext(Dispatchers.IO) { Install.ready(this@MainActivity, p) }
             loaded = true
         }
     }
@@ -192,7 +201,7 @@ class MainActivity : ComponentActivity() {
 
     // ---- actions
 
-    private fun signIn() {
+    internal fun signIn() {
         if (signIn?.isActive == true) return
         signIn = lifecycleScope.launch {
             try {
@@ -222,18 +231,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openCode(c: DeviceCode) {
+    internal fun openCode(c: DeviceCode) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", c.user))
         open(c.page)
     }
 
-    private fun open(url: String) = try {
+    internal fun open(url: String) = try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (e: android.content.ActivityNotFoundException) {
         message = t("Nie ma przeglądarki. Otwórz na innym urządzeniu: $url", "There is no browser. Open this on another device: $url")
     }
 
-    private fun play() {
+    internal fun play() {
         if (Game.running(this)) return startActivity(Intent(this, GameActivity::class.java))
         if (starting || !loaded) return
         if (account == null) return signIn()
@@ -251,10 +260,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun askDownload() {
+    internal fun askDownload() {
         lifecycleScope.launch {
             val (left, lacks) = withContext(Dispatchers.IO) {
-                Install.missing(this@MainActivity, version).sumOf { it.size } to Game.lacks()
+                Install.missing(this@MainActivity, profile).sumOf { it.size } to Game.lacks()
             }
             val start = {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -273,36 +282,41 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun shareLog() {
+    internal fun shareLog() {
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) { Game.log(this@MainActivity).let { if (it.exists()) Game.clean(it.readText()).takeLast(120_000) else "" } }
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
         }
     }
 
-    private fun worldWork(done: String, work: () -> Unit) {
-        if (Game.running(this)) {
-            message = t("Najpierw wyjdź z gry.", "Leave the game first.")
-            return
-        }
+    /** Runs work on files or the network away from the screen, and tells the player how it went; without `done` only of trouble. */
+    internal fun work(done: String?, always: Boolean = false, after: () -> Unit = {}, job: () -> Unit) {
+        if (!always && busy() || working) return
+        working = true
         lifecycleScope.launch {
-            message = try {
-                withContext(Dispatchers.IO) { work() }
+            val text = try {
+                withContext(Dispatchers.IO) { job() }
                 done
             } catch (e: Problem) {
                 e.message
             } catch (e: Exception) {
-                android.util.Log.w("SlashClient", "world", e)
-                t("Nie udało się: ${e.message}", "It did not work: ${e.message}")
+                android.util.Log.w("SlashClient", "work", e)
+                if (e is java.net.UnknownHostException || e is java.net.ConnectException) t("Brak połączenia z internetem.", "No internet connection.") else t("Nie udało się: ${e.message}", "It did not work: ${e.message}")
             }
-            worlds = withContext(Dispatchers.IO) { Worlds.list(this@MainActivity) }
+            working = false
+            if (text != null) message = text
+            after()
         }
+    }
+
+    internal fun readWorlds() {
+        lifecycleScope.launch { worlds = withContext(Dispatchers.IO) { Worlds.list(this@MainActivity) } }
     }
 
     // ---- screens
 
     @Composable
-    private fun App() = BoxWithConstraints(Modifier.fillMaxSize()) {
+    internal fun App() = BoxWithConstraints(Modifier.fillMaxSize()) {
         // held sideways or on a tablet: the side bar, as on a PC
         val wide = maxWidth > 700.dp
         Sky(look)
@@ -312,7 +326,7 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.width(220.dp).fillMaxHeight().glass().verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), Arrangement.Center, Alignment.CenterVertically) { Brand(40.dp, 20.sp) }
                         Nav(Icon.PLAY, t("Graj", "Play"), screen == Screen.HOME) { screen = Screen.HOME }
-                        Tabs()
+                        Tabs(1)
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), Alignment.TopCenter) { Current(true) }
                 }
@@ -325,20 +339,23 @@ class MainActivity : ComponentActivity() {
         Dialogs()
     }
 
-    private fun back() {
+    internal fun back() {
         screen = if (screen == Screen.LICENCES) Screen.SETTINGS else Screen.HOME
     }
 
     @Composable
-    private fun Current(wide: Boolean) = when (screen) {
+    internal fun Current(wide: Boolean) = when (screen) {
         Screen.HOME -> Home(wide)
         Screen.SETTINGS -> SettingsPage()
         Screen.WORLDS -> WorldsPage()
+        Screen.PROFILES -> ProfilesPage()
+        Screen.MODS -> ModsPage()
+        Screen.SKIN -> SkinPage()
         Screen.LICENCES -> Licences()
     }
 
     @Composable
-    private fun Brand(logo: Dp, text: TextUnit) {
+    internal fun Brand(logo: Dp, text: TextUnit) {
         Image(painterResource(look.logo), null, Modifier.size(logo))
         Spacer(Modifier.size(10.dp))
         Text(
@@ -347,16 +364,37 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Everything the launcher has besides Play: its sign, its name, where it leads. */
+    private fun tabs(): List<Triple<String, String, () -> Unit>> = listOf(
+        Triple(Icon.PROFILES, t("Profile", "Profiles")) { screen = Screen.PROFILES },
+        Triple(Icon.MODS, t("Mody", "Mods")) { screen = Screen.MODS },
+        Triple(Icon.WORLDS, t("Światy", "Worlds")) { screen = Screen.WORLDS },
+        Triple(Icon.SKIN, "Skin") { screen = Screen.SKIN },
+        Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
+        Triple(Icon.FRIENDS, t("Znajomi", "Friends")) { open("https://slashclient.pl/app/") },
+        Triple(Icon.SETTINGS, t("Ustawienia", "Settings")) { screen = Screen.SETTINGS },
+    )
+
+    private fun lit(icon: String) = when (screen) {
+        Screen.PROFILES -> icon == Icon.PROFILES
+        Screen.MODS -> icon == Icon.MODS
+        Screen.WORLDS -> icon == Icon.WORLDS
+        Screen.SKIN -> icon == Icon.SKIN
+        Screen.SETTINGS, Screen.LICENCES -> icon == Icon.SETTINGS
+        Screen.HOME -> false
+    }
+
+    /** Under each other in the side bar, two in a row on a phone held upright. */
     @Composable
-    private fun Tabs() {
-        Nav(Icon.WORLDS, t("Światy", "Worlds"), screen == Screen.WORLDS) { screen = Screen.WORLDS }
-        Nav(Icon.CONTROLS, t("Sterowanie", "Controls"), false) { startActivity(Intent(this@MainActivity, EditorActivity::class.java)) }
-        Nav(Icon.FRIENDS, t("Znajomi", "Friends"), false) { open("https://slashclient.pl/app/") }
-        Nav(Icon.SETTINGS, t("Ustawienia", "Settings"), screen == Screen.SETTINGS || screen == Screen.LICENCES) { screen = Screen.SETTINGS }
+    internal fun Tabs(inRow: Int) {
+        for (row in tabs().chunked(inRow)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((icon, title, go) in row) Box(Modifier.weight(1f)) { Nav(icon, title, lit(icon), go) }
+            if (row.size < inRow) Spacer(Modifier.weight(1f))
+        }
     }
 
     @Composable
-    private fun Nav(icon: String, title: String, on: Boolean, onClick: () -> Unit) {
+    internal fun Nav(icon: String, title: String, on: Boolean, onClick: () -> Unit) {
         val shape = RoundedCornerShape(10.dp)
         val fill = if (on) Brush.linearGradient(listOf(look.accent.copy(alpha = .18f), look.dark.copy(alpha = .06f))) else SolidColor(Color.White.copy(alpha = .02f))
         Row(
@@ -370,18 +408,18 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Title(text: String, size: TextUnit = 30.sp) =
+    internal fun Title(text: String, size: TextUnit = 30.sp) =
         Text(text, style = TextStyle(brush = Brush.linearGradient(.3f to Color.White, 1f to Muted), fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = size))
 
     /** The main button of a panel. */
     @Composable
-    private fun Primary(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
+    internal fun Primary(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
         modifier.clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(look.button)).clickable(role = Role.Button, onClick = onClick).heightIn(min = 54.dp).padding(horizontal = 24.dp),
         Alignment.Center,
     ) { Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = 1.sp, textAlign = TextAlign.Center) }
 
     @Composable
-    private fun Dialogs() {
+    internal fun Dialogs() {
         code?.let { c ->
             Dialog(
                 t("Zaloguj się", "Sign in"),
@@ -394,7 +432,8 @@ class MainActivity : ComponentActivity() {
         }
         if (crashed) {
             Dialog(
-                t("Gra się zamknęła", "The game closed"), t("Coś poszło nie tak. Log pomoże nam to naprawić, nie ma w nim danych logowania.", "Something went wrong. The log helps us fix it and holds no sign-in data."),
+                t("Gra się zamknęła", "The game closed"), t("Coś poszło nie tak. Log pomoże nam to naprawić, nie ma w nim danych logowania.", "Something went wrong. The log helps us fix it and holds no sign-in data.") +
+                    if (Mods.list(profile).any { it.on }) t(" Jeśli stało się to po dodaniu moda, wyłącz go w zakładce Mody.", " If it began after adding a mod, turn it off under Mods.") else "",
                 t("Udostępnij log", "Share the log"), { crashed = false; shareLog() }, t("Zamknij", "Close"), { crashed = false },
             )
         }
@@ -402,7 +441,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Dialog(title: String, text: String, yes: String, onYes: () -> Unit, no: String? = null, onNo: () -> Unit = onYes, big: String? = null) {
+    internal fun Dialog(title: String, text: String, yes: String, onYes: () -> Unit, no: String? = null, onNo: () -> Unit = onYes, big: String? = null) {
         AlertDialog(
             onDismissRequest = { if (big == null) onNo() }, modifier = Modifier.border(1.dp, GlassEdge, RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp), containerColor = Panel,
             title = { Text(title, fontWeight = FontWeight.Bold) },
@@ -418,7 +457,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun PageTitle(title: String) = Row(
+    internal fun PageTitle(title: String) = Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = t("Wróć", "Back")) { back() }.padding(vertical = 8.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
@@ -427,14 +466,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Page(title: String, content: @Composable ColumnScope.() -> Unit) =
+    internal fun Page(title: String, content: @Composable ColumnScope.() -> Unit) =
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 22.dp, bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
             PageTitle(title)
             content()
         }
 
     @Composable
-    private fun Home(wide: Boolean) {
+    internal fun Home(wide: Boolean) {
         val state by Install.state.collectAsState()
         Column(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(if (wide) 0.dp else 16.dp), Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
@@ -442,7 +481,8 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.padding(top = if (wide) 24.dp else 6.dp, bottom = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                     Image(painterResource(R.drawable.grass), null, Modifier.size(52.dp))
                     Column {
-                        Title("Minecraft $version", 28.sp)
+                        Title(profile.name, 28.sp)
+                        if (profile.name != "Minecraft $version") Text("Minecraft $version", color = Muted, fontWeight = FontWeight.Bold)
                         val s = state
                         val status = when {
                             s is Install.State.Working -> if (s.total == 0L) t("Przygotowanie…", "Preparing…") else t("Pobieranie: ${s.done shr 20} z ${s.total shr 20} MB", "Downloading: ${s.done shr 20} of ${s.total shr 20} MB")
@@ -456,7 +496,7 @@ class MainActivity : ComponentActivity() {
                         Text(status, color = if (s is Install.State.Failed) Bad else Muted)
                     }
                 }
-                if (!wide) Tabs()
+                if (!wide) Tabs(2)
             }
             PlayBar(state, wide)
         }
@@ -464,10 +504,10 @@ class MainActivity : ComponentActivity() {
 
     /** The bar at the bottom: which game, whose account, and Play. */
     @Composable
-    private fun PlayBar(state: Install.State, wide: Boolean) {
-        val versions = remember { Install.versions(this@MainActivity) }
+    internal fun PlayBar(state: Install.State, wide: Boolean) {
+        val profiles = remember(chosen) { Profiles.visible(this@MainActivity) }
         val fields = @Composable { m: Modifier ->
-            Pick(t("Wersja", "Version"), "Minecraft $version", m, versions.map { v -> "Minecraft $v" to { choose(v) } })
+            Pick(t("Profil", "Profile"), profile.name, m, profiles.map { p -> p.name to { choose(p) } } + (t("Nowy profil…", "New profile…") to { screen = Screen.PROFILES }))
             Pick(
                 t("Konto", "Account"), account?.name ?: t("Brak konta", "No account"), m,
                 listOf(if (account == null) t("Zaloguj się", "Sign in") to { signIn() } else t("Wyloguj się", "Sign out") to { signOut() }),
@@ -491,7 +531,7 @@ class MainActivity : ComponentActivity() {
 
     /** A field that opens a short list, like the ones for the profile and the account on a PC. */
     @Composable
-    private fun Pick(label: String, value: String, modifier: Modifier, options: List<Pair<String, () -> Unit>>) {
+    internal fun Pick(label: String, value: String, modifier: Modifier, options: List<Pair<String, () -> Unit>>) {
         var open by remember { mutableStateOf(false) }
         Column(modifier, Arrangement.spacedBy(6.dp)) {
             Text(label, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -510,24 +550,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun signOut() {
+    internal fun signOut() {
         Accounts.signOut(this)
         account = null
         screen = Screen.HOME
     }
 
     @Composable
-    private fun Card(content: @Composable ColumnScope.() -> Unit) =
+    internal fun Card(content: @Composable ColumnScope.() -> Unit) =
         Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(12.dp), content = content)
 
     @Composable
-    private fun Heading(icon: String, title: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    internal fun Heading(icon: String, title: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, look.light, 17.sp)
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 
     @Composable
-    private fun Item(icon: String, title: String, note: String, onClick: () -> Unit) = Row(
+    internal fun Item(icon: String, title: String, note: String, onClick: () -> Unit) = Row(
         Modifier.fillMaxWidth().glass().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
     ) {
@@ -540,7 +580,7 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    private fun <T> Choice(icon: String, title: String, note: String?, options: List<Pair<T, String>>, chosen: T, pick: (T) -> Unit) = Card {
+    internal fun <T> Choice(icon: String, title: String, note: String?, options: List<Pair<T, String>>, chosen: T, pick: (T) -> Unit) = Card {
         Heading(icon, title)
         if (note != null) Text(note, color = Muted, fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -556,7 +596,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SettingsPage() = Page(t("Ustawienia", "Settings")) {
+    internal fun SettingsPage() = Page(t("Ustawienia", "Settings")) {
         val s = remember { Settings(this@MainActivity) }
         var memory by remember { mutableIntStateOf(s.memory) }
         var resolution by remember { mutableIntStateOf(s.resolution) }
@@ -586,30 +626,30 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Toggle(title: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    internal fun Toggle(title: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
         Switch(on, set, colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = .1f), uncheckedBorderColor = Color.Transparent))
     }
 
     @Composable
-    private fun WorldsPage() = Page(t("Światy", "Worlds")) {
+    internal fun WorldsPage() = Page(t("Światy", "Worlds")) {
         var chosen by remember { mutableStateOf<File?>(null) }
-        LaunchedEffect(Unit) { worlds = withContext(Dispatchers.IO) { Worlds.list(this@MainActivity) } }
+        LaunchedEffect(Unit) { readWorlds() }
         val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
             val w = chosen
-            if (uri != null && w != null) worldWork(t("Świat zapisany.", "World saved.")) { contentResolver.openOutputStream(uri, "wt")!!.use { Worlds.export(w, it) } }
+            if (uri != null && w != null) work(t("Świat zapisany.", "World saved."), after = ::readWorlds) { contentResolver.openOutputStream(uri, "wt")!!.use { Worlds.export(w, it) } }
         }
         val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) worldWork(t("Świat dodany.", "World added.")) { Worlds.import(Worlds.dir(this@MainActivity)) { contentResolver.openInputStream(uri)!! } }
+            if (uri != null) work(t("Świat dodany.", "World added."), after = ::readWorlds) { Worlds.import(Worlds.dir(this@MainActivity)) { contentResolver.openInputStream(uri)!! } }
         }
-        Text(t("Światy z Minecrafta $version. Każda wersja gry ma osobne.", "Worlds of Minecraft $version. Every game version has its own."), color = Muted, fontSize = 13.sp)
+        Text(t("Światy z profilu „${profile.name}”. Każdy profil ma osobne.", "Worlds of the profile “${profile.name}”. Every profile has its own."), color = Muted, fontSize = 13.sp)
         Item(Icon.IMPORT, t("Wczytaj świat z pliku ZIP", "Add a world from a ZIP file"), t("Nie nadpisze światów, które już masz", "Never writes over the worlds you have")) { load.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
         for (w in worlds) Item(Icon.WORLDS, w.name, t("Dotknij, żeby zapisać do pliku", "Tap to save to a file")) { chosen = w; save.launch("${w.name}.zip") }
         if (worlds.isEmpty()) Text(t("Nie masz jeszcze żadnego świata.", "You have no worlds yet."), color = Muted)
     }
 
     @Composable
-    private fun Licences() {
+    internal fun Licences() {
         val lines = remember { assets.open("licenses.txt").bufferedReader().readLines() }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 22.dp)) {
             item { PageTitle(t("Licencje", "Licences")) }
