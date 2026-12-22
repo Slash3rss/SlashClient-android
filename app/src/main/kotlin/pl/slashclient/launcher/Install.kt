@@ -104,16 +104,20 @@ object Install {
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
         copyAsset(context, "versions/${profile.version}/slashclient-hud.jar", File(dir, "mods/slashclient-hud.jar"))
         copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
-        // a new profile starts with the servers and settings of the one played last; those of a newer game it could not read
+        inherit(context, profile, listOf("options.txt", "servers.dat", "config/slashclient-hud.json"))
+        marker(dir).writeText(build(context))
+    }
+
+    /** A new profile starts with the servers and settings of the one played last; those of a newer game it could not read. */
+    fun inherit(context: Context, profile: Profile, names: List<String>) {
         Profiles.visible(context).filter { it != profile && versionOrder.compare(it.version, profile.version) <= 0 }.map { it.dir }
             .filter { File(it, "options.txt").exists() }.maxByOrNull { File(it, "options.txt").lastModified() }?.let { old ->
-            for (name in listOf("options.txt", "servers.dat", "config/slashclient-hud.json")) {
+            for (name in names) {
                 val from = File(old, name)
-                val to = File(dir, name)
+                val to = File(profile.dir, name)
                 if (from.exists() && !to.exists()) from.copyTo(to)
             }
         }
-        marker(dir).writeText(build(context))
     }
 
     /** Everything is on the phone and from this version of the app. */

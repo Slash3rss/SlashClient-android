@@ -91,6 +91,14 @@ object Icon {
     const val IMAGE = "\uf03e"
     const val COPY = "\uf0c5"
     const val CAPE = "\uf6fa"
+    const val SERVERS = "\uf233"
+    const val READ = "\uf518"
+    const val COPY = "\uf0c5"
+    const val STAR = "\uf005"
+    const val VOTE = "\uf164"
+    const val WEB = "\uf0ac"
+    const val CHAT = "\uf086"
+    const val LIST = "\uf03a"
 }
 
 @Composable
