@@ -108,6 +108,12 @@ object Icon {
     const val SEND = "\uf1d8"
     const val PICTURE = "\uf03e"
     const val KEY = "\uf084"
+    const val SHOP = "\uf290"
+    const val TROPHY = "\uf091"
+    const val CLOUD = "\uf0c2"
+    const val GIFT = "\uf06b"
+    const val LOCK = "\uf023"
+    const val HEART = "\uf004"
 }
 
 @Composable

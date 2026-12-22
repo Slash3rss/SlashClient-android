@@ -111,6 +111,10 @@ data class SocialState(
     val blocked: List<Person>? = null,
     val groups: List<Group> = emptyList(), val typing: Set<String> = emptySet(), val chat: Chat? = null, val keys: KeysView? = null,
     val pictures: Boolean = true, val newGroups: Boolean = true, val notices: List<Notice> = emptyList(),
+    /** What an administrator turned off, by the server's names: shop, cloud, support... */
+    val off: Set<String> = emptySet(),
+    /** Grows with each achievement, challenge, purchase or counted invite, so an open page reads them again. */
+    val rewards: Int = 0,
 ) {
     val unread get() = friends.sumOf { if (it.muted) 0 else it.unread } + groups.sumOf { it.unread } + incoming.size
 }
@@ -179,7 +183,8 @@ class Social(val server: String, private val device: String, private val client:
 
     // ---- requests
 
-    private fun http(method: String, path: String, body: ByteArray?, type: String, auth: Boolean): ByteArray {
+    /** `send` is a file for the body, `save` a file for the answer: profiles are too big to hold in memory. */
+    private fun http(method: String, path: String, body: ByteArray?, type: String, auth: Boolean, send: File? = null, save: File? = null): ByteArray {
         val token = token()
         if (auth && token == null) throw SocialError("unauthorized", 401)
         val status: Int
@@ -189,16 +194,23 @@ class Social(val server: String, private val device: String, private val client:
             try {
                 c.requestMethod = method
                 c.connectTimeout = 15_000
-                c.readTimeout = 30_000
+                c.readTimeout = if (send == null) 30_000 else 120_000
                 c.setRequestProperty("X-SlashClient", "app/$client")
+                // without a browser's name the server takes us for a launcher from 0.9.0 and hides newer cosmetics
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) SlashClientAndroid/$client")
                 if (auth) c.setRequestProperty("Authorization", "Bearer $token")
                 if (body != null) {
                     c.doOutput = true
                     c.setRequestProperty("Content-Type", type)
                     c.outputStream.use { it.write(body) }
+                } else if (send != null) {
+                    c.doOutput = true
+                    c.setFixedLengthStreamingMode(send.length())
+                    c.setRequestProperty("Content-Type", type)
+                    c.outputStream.use { to -> send.inputStream().use { it.copyTo(to) } }
                 }
                 status = c.responseCode
-                data = (if (status < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+                data = (if (status < 400) c.inputStream else c.errorStream)?.use { i -> if (save != null && status < 400) ByteArray(0).also { save.outputStream().use { i.copyTo(it) } } else i.readBytes() } ?: ByteArray(0)
             } finally {
                 c.disconnect()
             }
@@ -216,6 +228,10 @@ class Social(val server: String, private val device: String, private val client:
 
     /** A request to the server with the session; what went wrong comes as a SocialError. */
     fun call(method: String, path: String, body: JSONObject? = null, auth: Boolean = true) = json(http(method, path, body?.toString()?.toByteArray(), "application/json", auth))
+
+    /** Sends a profile's file. */
+    fun send(method: String, path: String, pack: File) = json(http(method, path, null, "application/x-modrinth-modpack+zip", true, send = pack))
+    fun save(path: String, to: File, auth: Boolean = true) { http("GET", path, null, "", auth, save = to) }
 
     // ---- the session
 
@@ -377,6 +393,10 @@ class Social(val server: String, private val device: String, private val client:
             "chat-keys", "chat-wraps" -> keys.refresh()
             "groups" -> { groupKeys.clear(); loadGroups() }
             "features" -> loadFeatures()
+            "achievement", "challenge", "challenges-bonus", "achievements-summary", "wallet", "referral" -> {
+                state.update { it.copy(rewards = it.rewards + 1) }
+                rewardNews(e)?.let { (title, text) -> onNews(Ping("", false, title, text)) }
+            }
         }
     }
 
@@ -435,6 +455,8 @@ class Social(val server: String, private val device: String, private val client:
     fun mute(p: Person, muted: Boolean) = friends(call("POST", "/v1/friends/${p.id}/mute", JSONObject().put("muted", muted)))
 
     fun setShowServer(show: Boolean) = me(call("POST", "/v1/me", JSONObject().put("showServer", show)))
+    /** Puts cosmetics on or off; the answer is the account with what it wears now. */
+    fun wear(change: JSONObject) = call("POST", "/v1/me", change).also(::me)
     fun setNick(nick: String) = me(call("POST", "/v1/me/handle", JSONObject().put("handle", nick)))
     private fun me(j: JSONObject) { if (j.has("id")) state.update { it.copy(me = Me(j)) } }
 
@@ -457,7 +479,7 @@ class Social(val server: String, private val device: String, private val client:
         val j = call("GET", "/v1/features", auth = false)
         val f = j.optJSONObject("features") ?: JSONObject()
         j.optJSONObject("pictures")?.let { look = it.optInt("maxSide", 1920).coerceIn(640, 3840) to it.optInt("quality", 90).coerceIn(50, 100) }
-        state.update { it.copy(pictures = f.optBoolean("chatImages", true), newGroups = f.optBoolean("groups", true)) }
+        state.update { it.copy(pictures = f.optBoolean("chatImages", true), newGroups = f.optBoolean("groups", true), off = f.keys().asSequence().filter { k -> !f.optBoolean(k, true) }.toSet()) }
     } catch (e: SocialError) {
         // an older server: everything on
     }
@@ -727,5 +749,23 @@ private fun socialText(code: String, wait: Int) = when (code) {
     "bad_image" -> t("Nie udało się otworzyć albo wysłać obrazu.", "The picture could not be opened or sent.")
     "chat_media_full" -> t("Ten czat ma już pełny limit multimediów – usuń stare albo poczekaj.", "This chat's media limit is full – delete old ones or wait.")
     "chat_media_daily" -> t("Wysłano dziś do tego czatu za dużo zdjęć. Spróbuj jutro.", "Too many pictures were sent to this chat today. Try tomorrow.")
+    "not_enough_sparks" -> t("Za mało Iskier.", "Not enough Sparks.")
+    "owned" -> t("Masz już ten przedmiot.", "You already have this item.")
+    "not_for_sale" -> t("Tego nie ma w sklepie.", "This is not in the shop.")
+    "bad_cape", "bad_item" -> t("Tego przedmiotu nie możesz teraz założyć.", "You cannot wear this item now.")
+    "private", "friends" -> t("Ten profil jest prywatny.", "This profile is private.")
+    "cloud_limit" -> t("Na koncie jest już najwięcej profili, ile można. Usuń któryś i spróbuj ponownie.", "Your account already holds as many profiles as it can. Delete one and try again.")
+    "cloud_quota" -> t("Profile na koncie zajmują już całe miejsce. Usuń któryś i spróbuj ponownie.", "The profiles on your account take up all the space. Delete one and try again.")
+    "cloud_conflict" -> t("Ten profil zmienił się na innym urządzeniu.", "This profile was changed on another device.")
+    "share_limit" -> t("Masz już za dużo udostępnionych profili. Usuń któryś kod i spróbuj ponownie.", "You have too many shared profiles already. Delete one of the codes and try again.")
+    "share_quota" -> t("Udostępnione profile zajmują już całe miejsce. Usuń któryś kod i spróbuj ponownie.", "Your shared profiles take up all the space. Delete one of the codes and try again.")
+    "not_a_pack" -> t("Serwer nie przyjął tego profilu.", "The server did not accept this profile.")
+    "storage_full", "storage_unavailable" -> t("Serwer nie ma teraz gdzie zapisać profilu. Spróbuj później.", "The server has nowhere to keep the profile right now. Try later.")
+    "bad_code" -> t("Nie ma takiego kodu.", "There is no such code.")
+    "own_code" -> t("To Twój własny kod.", "This is your own code.")
+    "too_late" -> t("Kod można wpisać tylko w ciągu kilku dni od założenia konta.", "A code can only be entered within a few days of making the account.")
+    "already_redeemed" -> t("Na tym koncie jest już wpisany kod znajomego.", "This account already has a friend's code.")
+    "cycle" -> t("Nie możesz wpisać kodu kogoś, kogo sam zaprosiłeś.", "You cannot enter the code of someone you invited.")
+    "disabled" -> t("Zaproszenia są teraz wyłączone.", "Invites are turned off now.")
     else -> t("Błąd serwera znajomych ($code).", "Friends server error ($code).")
 }

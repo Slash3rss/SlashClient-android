@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -125,6 +125,8 @@ class MainActivity : ComponentActivity() {
     internal var social by mutableStateOf<Social?>(null)
     /** The conversation on screen: a friend's or a group's id, and whether it is a group. */
     internal var chat by mutableStateOf<Pair<String, Boolean>?>(null)
+    /** Whose achievements and profile are on screen; null for the player's own. */
+    internal var player by mutableStateOf<Person?>(null)
     /** The player tapped Play and waits: the game starts by itself after the download. */
     internal var playNext = false
     /** Where the game is to go right after it starts (LastPlace.arguments); empty for its own menu. */
@@ -360,7 +362,9 @@ class MainActivity : ComponentActivity() {
     internal fun back() {
         screen = when (screen) {
             Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> Screen.SETTINGS
-            Screen.CHAT, Screen.ACCOUNT -> Screen.FRIENDS
+            Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS -> Screen.FRIENDS
+            Screen.COSMETICS -> Screen.SKIN
+            Screen.CLOUD -> Screen.PROFILES
             else -> Screen.HOME
         }
     }
@@ -384,6 +388,9 @@ class MainActivity : ComponentActivity() {
         Screen.FRIENDS -> FriendsPage()
         Screen.CHAT -> ChatPage()
         Screen.ACCOUNT -> AccountPage()
+        Screen.COSMETICS -> CosmeticsPage()
+        Screen.REWARDS -> RewardsPage()
+        Screen.CLOUD -> CloudPage()
     }
 
     @Composable
@@ -413,16 +420,16 @@ class MainActivity : ComponentActivity() {
     )
 
     private fun lit(icon: String) = when (screen) {
-        Screen.PROFILES -> icon == Icon.PROFILES
+        Screen.PROFILES, Screen.CLOUD -> icon == Icon.PROFILES
         Screen.MODS -> icon == Icon.MODS
         Screen.WORLDS -> icon == Icon.WORLDS
-        Screen.SKIN -> icon == Icon.SKIN
+        Screen.SKIN, Screen.COSMETICS -> icon == Icon.SKIN
         Screen.GALLERY -> icon == Icon.GALLERY
         Screen.STATS -> icon == Icon.STATS
         Screen.SERVERS -> icon == Icon.SERVERS
         Screen.READ -> icon == Icon.READ
         Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE -> icon == Icon.SETTINGS
-        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT -> icon == Icon.FRIENDS
+        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS -> icon == Icon.FRIENDS
         Screen.HOME, Screen.ACCOUNTS -> false
     }
 

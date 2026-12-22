@@ -113,7 +113,7 @@ internal fun MainActivity.openChat(id: String, group: Boolean) {
 }
 
 /** Work with the friends server; the game may run meanwhile. */
-private fun MainActivity.talk(done: String? = null, after: () -> Unit = {}, job: (Social) -> Unit) = social?.let { s -> work(done, always = true, after = after) { job(s) } } ?: Unit
+internal fun MainActivity.talk(done: String? = null, after: () -> Unit = {}, job: (Social) -> Unit) = social?.let { s -> work(done, always = true, after = after) { job(s) } } ?: Unit
 
 private fun MainActivity.signInFriends(link: Boolean = false) = talk { s ->
     // the player tapped it: nothing signs in by itself
@@ -145,11 +145,11 @@ private fun MainActivity.link(text: String, url: String) = buildAnnotatedString 
 }
 
 @Composable
-private fun Note(text: String) = Text(text, color = Muted, fontSize = 13.sp)
+internal fun Note(text: String) = Text(text, color = Muted, fontSize = 13.sp)
 
 /** A face with a dot saying whether they are there. */
 @Composable
-private fun MainActivity.Face(p: Person, dot: Color? = null) = Box(Modifier.size(44.dp)) {
+internal fun MainActivity.Face(p: Person, dot: Color? = null) = Box(Modifier.size(44.dp)) {
     val url = if (Regex("/v1/head/[0-9a-f]{32}").matches(p.avatar)) social?.server + p.avatar
         else p.avatar.takeIf { Regex("https://(cdn\\.discordapp\\.com|lh3\\.googleusercontent\\.com|avatars\\.githubusercontent\\.com)/.*").matches(it) }
     if (url != null) Remote(url, Modifier.size(40.dp))
@@ -226,6 +226,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             TextButton({ talk { it.noticeSeen(n) } }) { Text("OK", color = Muted) }
         }
     }
+    Item(Icon.TROPHY, t("Osiągnięcia i wyzwania", "Achievements and challenges"), t("Nagrody, zaproszenia i Twój profil gracza", "Rewards, invites and your player profile")) { player = null; screen = MainActivity.Screen.REWARDS }
     if (state.keys?.revoked == true) RevokedCard()
     if (state.incoming.isNotEmpty()) Card {
         Heading(Icon.INVITE, t("Zaproszenia", "Invitations"))
@@ -281,6 +282,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
                 var open by remember { mutableStateOf(false) }
                 Tool(Icon.MORE, t("Więcej: ${f.name}", "More: ${f.name}")) { open = true }
                 DropdownMenu(open, { open = false }, containerColor = Panel) {
+                    DropdownMenuItem({ Text(t("Profil i osiągnięcia", "Profile and achievements")) }, { open = false; player = f; screen = MainActivity.Screen.REWARDS })
                     DropdownMenuItem({ Text(if (f.muted) t("Wyłącz wyciszenie", "Unmute") else t("Wycisz powiadomienia", "Mute notifications")) }, { open = false; talk { it.mute(f, !f.muted) } })
                     DropdownMenuItem({ Text(t("Usuń ze znajomych", "Remove from friends"), color = Bad) }, {
                         open = false
@@ -307,7 +309,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
 }
 
 @Composable
-private fun MainActivity.SignInCard(s: Social) = Card {
+internal fun MainActivity.SignInCard(s: Social) = Card {
     Heading(Icon.FRIENDS, t("Znajomi w SlashClient", "Friends in SlashClient"))
     Text(t("Zaloguj się, żeby dodawać znajomych, widzieć, w co grają, i pisać do nich prosto z launchera. To osobne konto SlashClient: nie zmienia kont Minecraft, którymi grasz.", "Sign in to add friends, see what they are playing and message them right from the launcher. This is a separate SlashClient account: it does not change the Minecraft accounts you play with."), color = Muted)
     val a = account
