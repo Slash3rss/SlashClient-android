@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -358,7 +359,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     internal fun App() = BoxWithConstraints(Modifier.fillMaxSize()) {
         // held sideways or on a tablet: the side bar, as on a PC
-        val wide = maxWidth > 700.dp
+        val wide = maxWidth > 700.dp || maxWidth > 560.dp && maxWidth > maxHeight
         Sky(look)
         Box(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
             if (wide) {
@@ -477,7 +478,8 @@ class MainActivity : ComponentActivity() {
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
             Box(Modifier.width(22.dp), Alignment.Center) { Icon(icon, if (on) look.light else Faint) }
-            Text(title, fontWeight = FontWeight.Bold, color = if (on) Ink else Muted)
+            // at a large scale a long name gets smaller instead of being cut or broken in two
+            Text(title, fontWeight = FontWeight.Bold, color = if (on) Ink else Muted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(10.sp, 16.sp, .5.sp))
         }
     }
 
