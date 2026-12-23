@@ -51,7 +51,7 @@ index 37aa8a14..5e74bce1 100644
  
  if platform.system() == "Darwin":
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 53a73ec6..bcc3b301 100644
+index 53a73ec6..349f2544 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -46,7 +46,8 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
@@ -122,6 +122,15 @@ index 53a73ec6..bcc3b301 100644
     case KOPPER_WAYLAND:
        /* On Wayland, currentExtent is the special value (0xFFFFFFFF, 0xFFFFFFFF), indicating that the
         * surface size will be determined by the extent of a swapchain targeting the surface. Whatever the
+@@ -399,7 +423,7 @@ update_swapchain(struct zink_screen *screen, struct kopper_displaytarget *cdt, u
+    prune_old_swapchains(screen, cdt, false);
+    struct kopper_swapchain **pswap = &cdt->old_swapchain;
+    while (*pswap)
+-      *pswap = (*pswap)->next;
++      pswap = &(*pswap)->next;
+    *pswap = cdt->swapchain;
+    cdt->swapchain = cswap;
+ 
 @@ -428,6 +452,7 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
              break;
           case KOPPER_WAYLAND:
@@ -196,6 +205,39 @@ index e1d18ae7..f29e2a35 100644
  };
  
  struct kopper_displaytarget
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 01ead5cb..d17d6cca 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -2394,7 +2394,7 @@ zink_buffer_map(struct pipe_context *pctx,
+       if (!zink_resource_usage_check_completion(screen, res, ZINK_RESOURCE_ACCESS_WRITE))
+          goto success;
+       usage |= PIPE_MAP_UNSYNCHRONIZED;
+-   } else if ((usage & PIPE_MAP_READ) && !(usage & PIPE_MAP_PERSISTENT) && !host_mem_type_check) {
++   } else if (((usage & PIPE_MAP_READ) && !(usage & PIPE_MAP_PERSISTENT) && !host_mem_type_check) || !res->obj->host_visible) {
+       /* any read, non-HV write, or unmappable that reaches this point needs staging */
+       if ((usage & PIPE_MAP_READ) || !res->obj->host_visible || res->base.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY) {
+ overwrite:
+@@ -2409,7 +2409,9 @@ overwrite:
+             zink_screen_lock_context(screen);
+             ctx = screen->copy_context;
+          }
+-         if (usage & PIPE_MAP_READ)
++         /* what the game leaves unwritten has to stay as it was */
++         if (usage & PIPE_MAP_READ ||
++             !(usage & (PIPE_MAP_DISCARD_RANGE | PIPE_MAP_DISCARD_WHOLE_RESOURCE)))
+             zink_copy_buffer(ctx, staging_res, res, trans->offset, box->x, box->width, false);
+          res = staging_res;
+          usage &= ~PIPE_MAP_UNSYNCHRONIZED;
+@@ -2419,7 +2421,7 @@ overwrite:
+ 
+    if (!(usage & PIPE_MAP_UNSYNCHRONIZED)) {
+       if (usage & PIPE_MAP_WRITE) {
+-         if (!(usage & PIPE_MAP_READ)) {
++         if (!(usage & PIPE_MAP_READ) && !trans->staging_res) {
+             zink_resource_usage_try_wait(ctx, res, ZINK_RESOURCE_ACCESS_RW);
+             if (zink_resource_has_unflushed_usage(res))
+                goto overwrite;
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
 index 58f1f740..148706bd 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
@@ -260,6 +302,46 @@ index 335cab06..f9a325c9 100644
     state->base.line_stipple_factor++;
  
     state->hw_state.line_stipple_enable =
+diff --git a/src/gallium/drivers/zink/zink_surface.c b/src/gallium/drivers/zink/zink_surface.c
+index 1a778c7a..ce6d8ef5 100644
+--- a/src/gallium/drivers/zink/zink_surface.c
++++ b/src/gallium/drivers/zink/zink_surface.c
+@@ -458,9 +458,12 @@ zink_rebind_surface(struct zink_context *ctx, struct pipe_surface **psurface)
+       zink_surface_reference(screen, (struct zink_surface**)psurface, new_surface);
+       return true;
+    }
+-   struct hash_entry *entry = _mesa_hash_table_search_pre_hashed(&res->surface_cache, surface->hash, &surface->ivci);
+-   assert(entry);
+-   _mesa_hash_table_remove(&res->surface_cache, entry);
++   struct hash_entry *entry = NULL;
++   if (!surface->is_swapchain) { /* these are never cached */
++      entry = _mesa_hash_table_search_pre_hashed(&res->surface_cache, surface->hash, &surface->ivci);
++      assert(entry);
++      _mesa_hash_table_remove(&res->surface_cache, entry);
++   }
+    VkImageView image_view;
+    apply_view_usage_for_format(screen, res, surface, surface->base.format, &ivci);
+    VkResult result = VKSCR(CreateImageView)(screen->dev, &ivci, NULL, &image_view);
+@@ -474,7 +477,18 @@ zink_rebind_surface(struct zink_context *ctx, struct pipe_surface **psurface)
+    entry = _mesa_hash_table_insert_pre_hashed(&res->surface_cache, surface->hash, &surface->ivci, surface);
+    assert(entry);
+    simple_mtx_lock(&res->obj->view_lock);
+-   util_dynarray_append(&res->obj->views, VkImageView, surface->image_view);
++   if (surface->is_swapchain) {
++      /* the window is gone and this is an ordinary surface now: image_view was one of the
++       * swapchain's views, which would all be destroyed once more with the surface
++       */
++      for (unsigned i = 0; i < surface->swapchain_size; i++)
++         util_dynarray_append(&res->obj->views, VkImageView, surface->swapchain[i]);
++      free(surface->swapchain);
++      surface->swapchain = NULL;
++      surface->swapchain_size = 0;
++      surface->is_swapchain = false;
++   } else
++      util_dynarray_append(&res->obj->views, VkImageView, surface->image_view);
+    simple_mtx_unlock(&res->obj->view_lock);
+    surface->image_view = image_view;
+    surface->obj = zink_resource(surface->base.texture)->obj;
 diff --git a/src/gallium/meson.build b/src/gallium/meson.build
 index 4d06365c..20085979 100644
 --- a/src/gallium/meson.build
