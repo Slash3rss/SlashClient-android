@@ -185,7 +185,7 @@ private fun MainActivity.PlayerProfile(s: Social, handle: String, own: Boolean, 
         p.optJSONObject("achievements")?.let { Line(t("Osiągnięcia", "Achievements"), t("${it.optInt("unlocked")} z ${it.optInt("total")}", "${it.optInt("unlocked")} of ${it.optInt("total")}")) }
         Line(t("Klan", "Clan"), p.optJSONObject("clan")?.optString("name"))
         Line(t("Społeczności", "Communities"), p.list("communities").joinToString { it.optString("name") })
-        Line("Minecraft", p.list("minecraft").joinToString { it.optString("name") })
+        Line("Minecraft", p.optJSONArray("minecraft").words().joinToString())
         p.optJSONObject("cosmeticNames")?.let { n -> Line(t("Nosi", "Wears"), n.keys().asSequence().joinToString { n.optString(it) }) }
     }
     val url = s.server + p.optString("url").ifEmpty { "/u/${android.net.Uri.encode(handle)}" }
