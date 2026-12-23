@@ -23,7 +23,7 @@ class VersionsTest {
 
     @Test
     fun olderVersionsAreToldApart() {
-        assertEquals(listOf("26.2", "1.21.11", "25w14a"), (now + listOf("26.2", "1.21.11", "26.10", "25w14a")).filter(Install::older))
+        assertEquals(listOf("1.21.11", "25w14a"), (now + listOf("26.2", "1.21.11", "26.10", "25w14a")).filter(Install::older))
         assertNull(Install.unsupported("26.3", now))
         assertTrue(listOf("1.21.4", "26.4.1").all { it in Install.unsupported("1.21.4", now)!! })
         assertTrue(Install.unsupported("1.21.4", now) != Install.unsupported("27.1", now)!!.replace("27.1", "1.21.4"))

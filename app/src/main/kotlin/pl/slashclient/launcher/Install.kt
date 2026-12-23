@@ -53,13 +53,13 @@ object Install {
 
     val state = MutableStateFlow<State>(State.Idle)
 
-    /** The one switch for versions before 26.3. They want GLFW and OpenGL, so until ours work here, nobody is offered them. */
-    const val OLDER = false
+    /** The oldest version that works here so far; those before it want OpenGL, and until ours is ready nobody is offered them. */
+    const val OLDEST = "26.2"
 
-    fun older(version: String) = versionOrder.compare(version, "26.3") < 0
+    fun older(version: String) = versionOrder.compare(version, OLDEST) < 0
 
     /** Game versions this app can start, the newest first. */
-    fun versions(context: Context) = context.assets.list("versions")!!.filter { OLDER || !older(it) }.sortedWith(compareByDescending(versionOrder) { it })
+    fun versions(context: Context) = context.assets.list("versions")!!.filter { !older(it) }.sortedWith(compareByDescending(versionOrder) { it })
 
     /** What to tell a player whose profile, modpack or copy is for a version this app cannot start; null when it can. */
     fun unsupported(version: String, versions: List<String>) = when {

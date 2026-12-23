@@ -227,6 +227,8 @@ class MainActivity : ComponentActivity() {
         // Android writes down how the game ended a moment after this screen is back
         lifecycleScope.launch {
             repeat(4) {
+                // the options a benchmark borrowed, as soon as its game is gone
+                if (!Game.running(this@MainActivity)) withContext(Dispatchers.IO) { Options.giveBack(settings.optionsFile()) }
                 when (Game.lastEnd(this@MainActivity)) {
                     Game.End.CRASH -> {
                         cause = withContext(Dispatchers.IO) { Crash.explain(Game.readLog(this@MainActivity)) }

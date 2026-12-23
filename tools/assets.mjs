@@ -9,12 +9,14 @@ const VERSIONS = { '26.4.1': '0.170.0+26.4.1', '26.4': '0.169.4+26.4', '26.3': '
   '1.21.4': '0.119.4+1.21.4', '1.21.1': '0.116.17+1.21.1', '1.20.6': '0.100.8+1.20.6', '1.20.4': '0.97.3+1.20.4', '1.20.1': '0.92.12+1.20.1' };
 // What older versions get instead of the libraries Mojang lists, so that they fit our Android natives: "group:artifact" -> version on Maven Central
 // (one that Mojang does not list is added), Java's options and the game's own. The first row with `from` <= version <= `to` counts; newer versions need none.
+// Their window and OpenGL are in libglfw.so; slash.lwjgl names the older LWJGL natives, which the boot jar puts in place (docs/starsze-wersje.md).
+const GLFW = '-Dorg.lwjgl.opengl.libname=libglfw.so';
 const FIXES = [
   // this one can draw with Vulkan too, only in a GLFW window; the setting in options.txt is reset when the file has no version, as ours at the first start
-  { from: '26.2', to: '26.2', libraries: {}, jvm: [], game: ['--graphicsBackend', 'vulkan'] },
-  { from: '26.1', to: '26.1.2', libraries: {}, jvm: [], game: [] },
+  { from: '26.2', to: '26.2', libraries: {}, jvm: [GLFW, '-Dslash.lwjgl=341'], game: ['--graphicsBackend', 'vulkan'] },
+  { from: '26.1', to: '26.1.2', libraries: {}, jvm: [GLFW], game: [] },
   // libjnidispatch.so is from JNA 5.17 and refuses the Java part of 5.13 and older
-  { from: '1.20.1', to: '1.21.11', libraries: { 'net.java.dev.jna:jna': '5.17.0', 'net.java.dev.jna:jna-platform': '5.17.0' }, jvm: [], game: [] },
+  { from: '1.20.1', to: '1.21.11', libraries: { 'net.java.dev.jna:jna': '5.17.0', 'net.java.dev.jna:jna-platform': '5.17.0' }, jvm: [GLFW, '-Dslash.lwjgl=333'], game: [] },
 ];
 const older = (a, b) => { const [x, y] = [a, b].map((v) => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0); return false; };
 const JDK = 'C:/Program Files/Eclipse Adoptium/jdk-25.0.1.8-hotspot/bin', run = (c, ...a) => execFileSync(c, a, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1e9 });

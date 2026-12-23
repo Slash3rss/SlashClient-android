@@ -82,6 +82,7 @@ class GameActivity : SDLActivity() {
         super.onCreate(state)
         controls = TouchControls(this, scale)
         addContentView(controls, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        controls.away = benchmark // the picture is all there is to it
         if (benchmark) run = BenchmarkRun(this, profile, "${w}×$h").also { addContentView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
         else if (settings.heat) addContentView(HeatLine(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     }

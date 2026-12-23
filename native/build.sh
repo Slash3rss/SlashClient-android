@@ -12,8 +12,8 @@ build() { # name, source, targets, options...
     && echo "ok $n" || { echo "FAIL $n"; grep -E "error|Error" $B/$n.log | head -20; }
 }
 ONLY=$2
-build slash native "" &
-build sdl third_party/SDL SDL3-shared -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF &
+build sdl third_party/SDL SDL3-shared -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF
+build slash native "" "-DSDL3=$PWD/$B/sdl/libSDL3.so" & # after SDL, which its GLFW uses
 build openal third_party/openal-soft OpenAL -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF -DALSOFT_BACKEND_OPENSL=ON "-DCMAKE_CXX_FLAGS=-include stdlib.h" &
 build freetype third_party/freetype freetype -DBUILD_SHARED_LIBS=ON -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON &
 build spvc third_party/SPIRV-Cross spirv-cross-c-shared -DSPIRV_CROSS_SHARED=ON -DSPIRV_CROSS_STATIC=ON -DSPIRV_CROSS_CLI=OFF -DSPIRV_CROSS_ENABLE_TESTS=OFF &
@@ -22,7 +22,7 @@ build shaderc third_party/shaderc shaderc_shared -DSHADERC_SKIP_TESTS=ON -DSHADE
 wait
 STRIP=$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe
 put() { cp "$(ls $B/$1 | head -1)" $OUT/$2 && $STRIP --strip-unneeded $OUT/$2; }
-for l in lwjgl lwjgl_opengl lwjgl_stb lwjgl_vma slashgame slashvulkan; do put slash/lib$l.so lib$l.so; done
+for l in lwjgl lwjgl_opengl lwjgl_stb lwjgl_vma lwjgl_tinyfd lwjgl333 lwjgl333_opengl lwjgl333_stb lwjgl341_vma glfw slashgame slashvulkan; do put slash/lib$l.so lib$l.so; done
 put sdl/libSDL3.so libSDL3.so
 put openal/libopenal.so libopenal.so
 put freetype/libfreetype.so libfreetype.so

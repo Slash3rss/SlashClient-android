@@ -232,7 +232,7 @@ internal fun MainActivity.BenchmarkPage() = Page("Benchmark") {
         Text(Benchmark.conditions(j), color = Muted, fontSize = 13.sp)
         Text(Benchmark.warmth(j), color = Muted, fontSize = 13.sp)
         Text("${j.optString("profile")} · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(j.optLong("at")))}", color = Muted, fontSize = 13.sp)
-        Item(Icon.EXPORT, t("Udostępnij wynik", "Share the result"), "") {
+        Item(Icon.EXPORT, t("Udostępnij wynik", "Share the result"), t("Wyślij go jako tekst", "Send it as text")) {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Benchmark.share(j)), null))
         }
     }
