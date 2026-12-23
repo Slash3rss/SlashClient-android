@@ -28,6 +28,8 @@ import org.libsdl.app.SDLSurface
 class GameActivity : SDLActivity() {
     private lateinit var controls: TouchControls
     private lateinit var launch: Array<String>
+    /** The benchmark plays by itself: nothing the player touches reaches the game. */
+    private var run: BenchmarkRun? = null
     private val dns by lazy { File(cacheDir, "dns") }
     private val later = Handler(Looper.getMainLooper())
     // Android then freezes the game, and a server drops the player as after a lost connection
@@ -67,17 +69,21 @@ class GameActivity : SDLActivity() {
         val w = (max(screen.x, screen.y) * scale).roundToInt()
         val h = (min(screen.x, screen.y) * scale).roundToInt()
         Options.beforeStart(settings.optionsFile(), Locale.getDefault().language == "pl")
+        val quick = intent.getStringArrayExtra("quick").orEmpty().toList()
+        val benchmark = quick.lastOrNull() == Benchmark.WORLD
+        if (benchmark) Options.lend(settings.optionsFile(), Benchmark.OPTIONS)
         Game.firstHud(Install.gameDir(this))
         val net = getSystemService(ConnectivityManager::class.java)
         writeDns(net.getLinkProperties(net.activeNetwork))
         net.registerDefaultNetworkCallback(network)
         val account = Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0)
-        launch = Game.arguments(this, account, w, h, dns, intent.getStringArrayExtra("quick").orEmpty().toList(), GameLink.start(this, profile, account))
+        launch = Game.arguments(this, account, w, h, dns, quick, GameLink.start(this, profile, account))
         SDLSurface.scale = scale
         super.onCreate(state)
         controls = TouchControls(this, scale)
         addContentView(controls, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (settings.heat) addContentView(HeatLine(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        if (benchmark) run = BenchmarkRun(this, profile, "${w}×$h").also { addContentView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
+        else if (settings.heat) addContentView(HeatLine(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     }
 
     /** native/boot's Java reads it for every server lookup. Link-local servers need a network name Java does not know. */
@@ -110,6 +116,7 @@ class GameActivity : SDLActivity() {
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (run != null) return true
         if (e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
             controls.away = true
             return super.dispatchTouchEvent(e)
@@ -121,6 +128,7 @@ class GameActivity : SDLActivity() {
     /** Back works like Escape instead of throwing the player out of the game. */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (e.device?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true) controls.away = true
+        run?.let { if (e.keyCode == KeyEvent.KEYCODE_BACK) it.cancel(); return true }
         if (e.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e)
         if (e.action == KeyEvent.ACTION_DOWN) onNativeKeyDown(KeyEvent.KEYCODE_ESCAPE) else onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE)
         return true

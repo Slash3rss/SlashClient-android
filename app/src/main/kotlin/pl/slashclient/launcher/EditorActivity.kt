@@ -38,18 +38,25 @@ class EditorActivity : Activity() {
     private val keys = Button.actions + (KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z).map { val c = ('A' + (it - KeyEvent.KEYCODE_A)).toString(); Triple(it, c, t("Klawisz $c", "Key $c")) } +
         (KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12).map { val c = "F${it - KeyEvent.KEYCODE_F1 + 1}"; Triple(it, c, t("Klawisz $c", "Key $c")) }
 
+    /** Stays open and leaves the screen bright, so every choice shows at once on the buttons behind it. */
+    private fun <T> pick(title: String, all: List<T>, now: T, label: (T) -> String, set: (T) -> Unit) =
+        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(all.map(label).toTypedArray(), all.indexOf(now)) { _, i -> set(all[i]); view.invalidate() }
+            .setPositiveButton(t("Gotowe", "Done"), null).show().window!!.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+
     private fun menu(x: Float, y: Float) {
-        val items = arrayOf(t("Dodaj przycisk tutaj", "Add a button here"), t("Przezroczystość", "Opacity"), t("Przywróć układ domyślny", "Back to the default layout"), t("Gotowe", "Done"))
+        val items = arrayOf(t("Dodaj przycisk tutaj", "Add a button here"), t("Styl przycisków", "Button style"), t("Kolor przycisków", "Button colour"), t("Przezroczystość", "Opacity"), t("Przywróć układ domyślny", "Back to the default layout"), t("Gotowe", "Done"))
         AlertDialog.Builder(this).setItems(items) { _, i ->
             when (i) {
                 0 -> AlertDialog.Builder(this).setItems(keys.map { it.third }.toTypedArray()) { _, k ->
                     buttons.add(Button(keys[k].first, keys[k].second, x, y, 50f, keys[k].first == KeyEvent.KEYCODE_SHIFT_LEFT || keys[k].first == KeyEvent.KEYCODE_CTRL_LEFT))
                     changed()
                 }.show()
-                1 -> listOf(20, 40, 60, 80, 100).let { all -> AlertDialog.Builder(this).setItems(all.map { "$it%" }.toTypedArray()) { _, k -> settings.opacity = all[k]; view.invalidate() }.show() }
-                2 -> AlertDialog.Builder(this).setMessage(t("Przywrócić układ domyślny? Twój zniknie.", "Go back to the default layout? Yours will be gone."))
+                1 -> pick(t("Styl przycisków", "Button style"), ButtonStyle.entries, settings.style, { it.label }) { settings.style = it }
+                2 -> pick(t("Kolor przycisków", "Button colour"), ButtonColour.entries, settings.colour, { it.label }) { settings.colour = it }
+                3 -> pick(t("Przezroczystość", "Opacity"), listOf(20, 40, 60, 80, 100), settings.opacity, { "$it%" }) { settings.opacity = it }
+                4 -> AlertDialog.Builder(this).setMessage(t("Przywrócić układ domyślny? Twój zniknie.", "Go back to the default layout? Yours will be gone."))
                     .setPositiveButton(t("Przywróć", "Restore")) { _, _ -> buttons = Button.defaults().toMutableList(); changed() }.setNegativeButton(t("Anuluj", "Cancel"), null).show()
-                3 -> finish()
+                5 -> finish()
             }
         }.show()
     }
@@ -111,7 +118,9 @@ class EditorActivity : Activity() {
             paint.textSize = 15 * dp
             canvas.drawText(t("Przeciągnij przycisk, żeby go przesunąć. Dotknij go, żeby zmienić.", "Drag a button to move it. Tap it to change it."), width / 2f, height * .42f, paint)
             canvas.drawText(t("Dotknij pustego miejsca, żeby dodać przycisk albo skończyć.", "Tap an empty place to add a button or to finish."), width / 2f, height * .42f + 24 * dp, paint)
-            for (b in buttons) draw(canvas, b.x * width, b.y * height, b.size, b.label, false, b === dragged)
+            // one of them drawn as pressed, so its colour can be seen here too
+            val pressed = buttons.firstOrNull { it.code == KeyEvent.KEYCODE_SPACE }
+            for (b in buttons) draw(canvas, b.x * width, b.y * height, b.size, b.label, b === pressed, b === dragged)
         }
     }
 }

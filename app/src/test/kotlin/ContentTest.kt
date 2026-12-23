@@ -58,6 +58,22 @@ class ContentTest {
     }
 
     @Test
+    fun shadersAndDatapacksGoToTheirOwnPlaces() {
+        val p = Profiles.create(files, "", "26.3")
+        val shader = zip("shaders/final.fsh" to ByteArray(1))
+        val datapack = zip("pack.mcmeta" to """{"pack":{"pack_format":1,"description":"d"}}""".toByteArray(), "data/a/x.json" to ByteArray(1))
+        val pack = zip("pack.mcmeta" to """{"pack":{"pack_format":1,"description":"d"}}""".toByteArray())
+        val world = Mods.within(p, File(p.dir, "saves/Swiat").apply { mkdirs() })
+        Mods.add(files, p, Kind.SHADERS, "Ladny.zip") { shader.inputStream() }
+        Mods.add(files, world, Kind.DATAPACKS, "Dane.zip") { datapack.inputStream() }
+        assertEquals(listOf("Ladny"), Mods.list(p, Kind.SHADERS).map { it.name })
+        assertEquals(listOf("Dane"), Mods.list(world, Kind.DATAPACKS).map { it.name })
+        assertTrue(File(p.dir, "shaderpacks/Ladny.zip").exists() && File(p.dir, "saves/Swiat/datapacks/Dane.zip").exists())
+        assertThrows(Problem::class.java) { Mods.add(files, p, Kind.SHADERS, "x.zip") { datapack.inputStream() } }
+        assertThrows(Problem::class.java) { Mods.add(files, world, Kind.DATAPACKS, "x.zip") { pack.inputStream() } }
+    }
+
+    @Test
     fun packsAreListedAndStayOnAfterAnUpdate() {
         val p = Profiles.create(files, "", "26.3")
         val dir = File(p.dir, "resourcepacks").apply { mkdirs() }

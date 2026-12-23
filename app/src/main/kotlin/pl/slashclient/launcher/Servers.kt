@@ -462,7 +462,7 @@ class LastPlace(val server: String?, val world: String?) {
          * shortcut: a game that joined nothing starts a new log and the server before it is forgotten; keep it in profile.json if players miss it.
          */
         fun of(dir: File): LastPlace? {
-            val world = File(dir, "saves").listFiles().orEmpty().map { it.name to File(it, "level.dat").lastModified() }.filter { it.second > 0 }.maxByOrNull { it.second }
+            val world = File(dir, "saves").listFiles().orEmpty().filter { it.name != Benchmark.WORLD }.map { it.name to File(it, "level.dat").lastModified() }.filter { it.second > 0 }.maxByOrNull { it.second }
             val log = File(dir, "logs/latest.log")
             var server: String? = null
             var joined = 0

@@ -294,7 +294,6 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
     }
     communities?.let { c -> Item(Icon.COMMUNITY, t("Społeczności", "Communities") + (state.badges["communities"]?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), c.list.joinToString { it.name }.ifEmpty { t("Duże czaty na wspólny temat", "Big chats about one thing") }) { screen = MainActivity.Screen.COMMUNITIES } }
     clans?.let { c -> Item(Icon.CLAN, t("Klan", "Clan") + if (c.invites.isEmpty()) "" else " (${c.invites.size})", c.clan?.let { "[${it.tag}] ${it.name}" } ?: t("Załóż klan albo przyjmij zaproszenie", "Start a clan or accept an invitation")) { screen = MainActivity.Screen.CLAN } }
-    Item(Icon.TROPHY, t("Osiągnięcia i wyzwania", "Achievements and challenges"), t("Nagrody, zaproszenia i Twój profil gracza", "Rewards, invites and your player profile")) { player = null; screen = MainActivity.Screen.REWARDS }
     if (state.outgoing.isNotEmpty()) Card {
         Heading(Icon.INVITE, t("Wysłane zaproszenia", "Invitations sent"))
         for (p in state.outgoing) PersonRow(p, "@${p.handle}") { Tool(Icon.CLOSE, t("Cofnij: ${p.name}", "Take back: ${p.name}")) { talk { it.decline(p) } } }

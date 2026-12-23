@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.core.content.res.ResourcesCompat
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 import org.json.JSONArray
@@ -96,6 +97,20 @@ class Button(var code: Int, var label: String, var x: Float, var y: Float, var s
     }
 }
 
+enum class ButtonStyle(private val pl: String, private val en: String) {
+    DARK("Ciemne", "Dark"), LIGHT("Jasne", "Light"), OUTLINE("Sam obrys", "Outline only"), COLOUR("Kolorowe", "Coloured"), BLOCK("Kwadratowe", "Square");
+
+    val label get() = t(pl, en)
+}
+
+/** The colour of a pressed button; the outline and coloured styles wear it all the time. */
+enum class ButtonColour(val rgb: Int, private val pl: String, private val en: String) {
+    BLUE(0x3B82F6, "Niebieski", "Blue"), RED(0xDC2626, "Czerwony", "Red"), GREEN(0x16A34A, "Zielony", "Green"),
+    PURPLE(0x9333EA, "Fioletowy", "Purple"), ORANGE(0xEA580C, "Pomarańczowy", "Orange"), PINK(0xDB2777, "Różowy", "Pink");
+
+    val label get() = t(pl, en)
+}
+
 /** Draws the buttons; the game and the editor share it, so the editor shows exactly what the game will. */
 open class ButtonsView(context: Context) : View(context) {
     protected val dp = resources.displayMetrics.density
@@ -105,22 +120,33 @@ open class ButtonsView(context: Context) : View(context) {
         typeface = ResourcesCompat.getFont(context, R.font.outfit_medium)
     }
 
-    protected fun hit(b: Button, x: Float, y: Float) = hypot(x - b.x * width, y - b.y * height) <= b.size * dp / 2
+    protected fun hit(b: Button, x: Float, y: Float): Boolean {
+        val dx = x - b.x * width
+        val dy = y - b.y * height
+        // the corners of a square button work too
+        return (if (settings.style == ButtonStyle.BLOCK) maxOf(abs(dx), abs(dy)) else hypot(dx, dy)) <= b.size * dp / 2
+    }
+
+    private fun shape(canvas: Canvas, x: Float, y: Float, r: Float, style: ButtonStyle) =
+        if (style == ButtonStyle.BLOCK) canvas.drawRect(x - r, y - r, x + r, y + r, paint) else canvas.drawCircle(x, y, r, paint)
 
     protected fun draw(canvas: Canvas, x: Float, y: Float, size: Float, label: String, on: Boolean, marked: Boolean = false) {
         val r = size * dp / 2
         val alpha = settings.opacity * 255 / 100
+        val style = settings.style
+        val colour = settings.colour.rgb
         paint.style = Paint.Style.FILL
-        paint.color = if (on) 0x3B82F6 else 0x0A0D14
-        paint.alpha = alpha * 3 / 4
-        canvas.drawCircle(x, y, r, paint)
+        paint.color = if (on) colour else if (style == ButtonStyle.LIGHT) 0xFFFFFF else if (style == ButtonStyle.COLOUR) colour else 0x0A0D14
+        // a pressed coloured button has nothing left to change but how solid it is
+        paint.alpha = if (on && style == ButtonStyle.COLOUR) min(255, alpha + 80) else if (!on && style == ButtonStyle.OUTLINE) 0 else alpha * 3 / 4
+        shape(canvas, x, y, r, style)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = if (marked) 3 * dp else 1.2f * dp
-        paint.color = if (marked) 0xFACC15 else 0xFFFFFF
-        paint.alpha = if (marked) 255 else alpha / 2
-        canvas.drawCircle(x, y, r - paint.strokeWidth / 2, paint)
+        paint.strokeWidth = if (marked) 3 * dp else if (style == ButtonStyle.OUTLINE || style == ButtonStyle.BLOCK) 2 * dp else 1.2f * dp
+        paint.color = if (marked) 0xFACC15 else if (style == ButtonStyle.OUTLINE) colour else 0xFFFFFF
+        paint.alpha = if (marked) 255 else if (style == ButtonStyle.OUTLINE) alpha else alpha / 2
+        shape(canvas, x, y, r - paint.strokeWidth / 2, style)
         paint.style = Paint.Style.FILL
-        paint.color = 0xFFFFFF
+        paint.color = if (style == ButtonStyle.LIGHT && !on) 0x0A0D14 else 0xFFFFFF
         paint.alpha = min(255, alpha + 60)
         val lines = label.split('\n')
         paint.textSize = r * .62f
@@ -384,7 +410,7 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         rest.forEachIndexed { i, b ->
             val c = moreCell(i)
             paint.style = Paint.Style.FILL
-            paint.color = if (b in toggled) 0xFF3B82F6.toInt() else 0xFF1B2130.toInt()
+            paint.color = if (b in toggled) 0xFF000000.toInt() or settings.colour.rgb else 0xFF1B2130.toInt()
             canvas.drawRoundRect(c, 10 * dp, 10 * dp, paint)
             paint.color = 0xFFF3F4F6.toInt()
             canvas.drawText(b.label, c.centerX(), c.centerY() - (paint.ascent() + paint.descent()) / 2, paint)

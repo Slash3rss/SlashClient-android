@@ -5,7 +5,10 @@
 // game keeps the surface it got at the start, so every call about that surface is passed on to the newest one.
 #include <android/log.h>
 #include <dlfcn.h>
+#include <jni.h>
 #include <string.h>
+#include <time.h>
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -75,7 +78,36 @@ static VkResult fine(VkResult r) {
     note(r);
     return r == VK_SUBOPTIMAL_KHR ? VK_SUCCESS : r == VK_ERROR_SURFACE_LOST_KHR ? VK_ERROR_OUT_OF_DATE_KHR : r;
 }
-static VKAPI_ATTR VkResult VKAPI_CALL finePresent(VkQueue q, const VkPresentInfoKHR* info) { return fine(present(q, info)); }
+// The benchmark: how long each frame took, in microseconds, while it asks for it.
+static std::mutex framesLock;
+static std::vector<int> frames;
+static std::atomic<bool> counting;
+static int64_t lastFrame;
+static void countFrame() {
+    if (!counting) return;
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    int64_t now = t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+    std::lock_guard<std::mutex> g(framesLock);
+    if (lastFrame) frames.push_back((int)(now - lastFrame));
+    lastFrame = now;
+}
+/** Kotlin's Game.frames: true starts counting anew, false ends it and gives the times. */
+extern "C" JNIEXPORT jintArray JNICALL Java_pl_slashclient_launcher_Game_frames(JNIEnv* env, jclass, jboolean on) {
+    std::lock_guard<std::mutex> g(framesLock);
+    counting = on;
+    if (on) {
+        frames.clear();
+        lastFrame = 0;
+    }
+    jintArray out = env->NewIntArray((jsize)frames.size());
+    env->SetIntArrayRegion(out, 0, (jsize)frames.size(), frames.data());
+    return out;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL finePresent(VkQueue q, const VkPresentInfoKHR* info) {
+    countFrame();
+    return fine(present(q, info));
+}
 static VKAPI_ATTR VkResult VKAPI_CALL fineAcquire(VkDevice d, VkSwapchainKHR s, uint64_t t, VkSemaphore sem, VkFence f, uint32_t* i) {
     return fine(acquire(d, s, t, sem, f, i));
 }

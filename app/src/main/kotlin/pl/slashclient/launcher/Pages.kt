@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -330,11 +332,20 @@ internal fun MainActivity.Awake() = DisposableEffect(working) {
 @Composable
 internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     var kind by remember { mutableStateOf(Kind.MODS) }
+    var own by remember { mutableStateOf(false) }
+    // a modpack becomes a profile, so there is nothing of it to list here
+    val installed = own && kind != Kind.MODPACKS
+    LaunchedEffect(chosen) { readWorlds() }
+    val into = worlds.filter { it.name != Benchmark.WORLD }
+    var picked by remember(chosen) { mutableStateOf<File?>(null) }
+    val world = picked?.takeIf { it in into } ?: into.firstOrNull()
+    // where files of this kind go; null for a datapack without a world to go to
+    val place = if (kind == Kind.DATAPACKS) world?.let { Mods.within(profile, it) } else profile
     var round by remember { mutableIntStateOf(0) }
-    val mods by produceState(emptyList<Mod>(), round, chosen, kind) { value = if (kind == Kind.MODPACKS) emptyList() else withContext(Dispatchers.IO) { Mods.list(profile, kind) } }
-    val added by produceState(emptySet<String>(), round, chosen) { value = withContext(Dispatchers.IO) { Mods.projects(profile) } }
+    val mods by produceState(emptyList<Mod>(), round, place, kind) { value = emptyList(); if (kind != Kind.MODPACKS && place != null) value = withContext(Dispatchers.IO) { Mods.list(place, kind) } }
+    val added by produceState(emptySet<String>(), round, place) { value = if (place == null) emptySet() else withContext(Dispatchers.IO) { Mods.projects(place) } }
     // null until the player asks
-    var updates by remember(chosen, kind) { mutableStateOf<List<Update>?>(null) }
+    var updates by remember(place, kind) { mutableStateOf<List<Update>?>(null) }
     var query by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf("") }
     var pages by remember { mutableIntStateOf(1) }
@@ -376,7 +387,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     }
     fun update(list: List<Update>) = work(t("Zaktualizowano.", "Updated."), after = { round++ }) {
         for (u in list) {
-            Mods.install(cacheDir, profile, kind, u.project, u)
+            Mods.install(cacheDir, place!!, kind, u.project, u)
             updates = updates?.minus(u)
         }
     }
@@ -384,27 +395,44 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         if (uri != null && kind == Kind.MODPACKS) unpack { pack -> contentResolver.openInputStream(uri)!!.use { i -> pack.outputStream().use { i.copyTo(it) } } }
         else if (uri != null) work(t("Dodano.", "Added."), after = { round++ }) {
             val name = nameOf(uri) ?: kind.type
-            Mods.add(cacheDir, profile, kind, name) { contentResolver.openInputStream(uri)!! }
+            Mods.add(cacheDir, place!!, kind, name) { contentResolver.openInputStream(uri)!! }
         }
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        for ((k, label) in listOf(Kind.MODS to t("Mody", "Mods"), Kind.PACKS to t("Paczki zasobów", "Resource packs"), Kind.MODPACKS to t("Paczki modów", "Modpacks"))) Text(
-            label, color = if (k == kind) Ink else Muted, fontWeight = FontWeight.Bold,
-            modifier = Modifier.glass(24.dp, if (k == kind) look.accent.copy(alpha = .25f) else Glass, if (k == kind) look.accent.copy(alpha = .6f) else GlassEdge)
-                // not in the middle of a download, which goes on for the kind it began with
-                .clickable(role = Role.RadioButton, enabled = !working) { kind = k; pages = 1; asked = query }.padding(horizontal = 16.dp, vertical = 12.dp),
-        )
+    @Composable
+    fun Tab(on: Boolean, icon: String?, label: String, pick: () -> Unit) = Row(
+        Modifier.glass(24.dp, if (on) look.accent.copy(alpha = .25f) else Glass, if (on) look.accent.copy(alpha = .6f) else GlassEdge)
+            // not in the middle of a download, which goes on for the kind it began with
+            .clickable(role = Role.Tab, enabled = !working, onClick = pick).semantics { selected = on }.padding(horizontal = 14.dp, vertical = 11.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, if (on) Ink else Muted, 14.sp)
+        Text(label, color = if (on) Ink else Muted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((k, icon, label) in listOf(
+            Triple(Kind.MODS, Icon.MODS, t("Mody", "Mods")), Triple(Kind.PACKS, Icon.PALETTE, t("Paczki zasobów", "Resource packs")), Triple(Kind.SHADERS, Icon.SHADER, t("Shadery", "Shaders")),
+            Triple(Kind.MODPACKS, Icon.MODPACK, t("Modpacki", "Modpacks")), Triple(Kind.DATAPACKS, Icon.DATAPACK, t("Datapacki", "Datapacks")),
+        )) Tab(k == kind, icon, label) { kind = k; pages = 1; asked = query }
+    }
+    if (kind != Kind.MODPACKS) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tab(!own, null, t("Przeglądaj", "Browse")) { own = false }
+        Tab(own, null, t("Zainstalowane", "Installed") + if (mods.isEmpty()) "" else " (${mods.size})") { own = true }
     }
     Text(
         when (kind) {
             Kind.MODS -> t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone.")
             Kind.PACKS -> t("Paczki zasobów z profilu „${profile.name}”. Włączysz je w grze: Opcje, Paczki zasobów.", "Resource packs of the profile “${profile.name}”. Turn them on in the game: Options, Resource Packs.")
+            Kind.SHADERS -> t("Shadery wymagają moda Iris z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w grze: Opcje, Ustawienia grafiki, Paczki shaderów.", "Shaders need the Iris mod from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game: Options, Video Settings, Shader Packs.")
+            Kind.DATAPACKS -> if (world == null) t("Datapack instaluje się do wybranego świata, a w tym profilu nie ma jeszcze żadnego. Najpierw stwórz świat w grze.", "A datapack is installed into a chosen world, and this profile has none yet. Create a world in the game first.")
+                else t("Datapack instaluje się do wybranego świata i zadziała, gdy znowu go otworzysz.", "A datapack is installed into a chosen world and works when you open it again.")
             Kind.MODPACKS -> t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica i Minecrafta ${games.joinToString()}. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric and Minecraft ${games.joinToString()} work. Big packs written for computers may not start on a phone.")
         },
         color = Muted, fontSize = 13.sp,
     )
-    if (mods.isNotEmpty()) Card {
-        Heading(if (kind == Kind.PACKS) Icon.PALETTE else Icon.MODS, t("Dodane", "Added"))
+    if (kind == Kind.DATAPACKS && into.size > 1) Choice(Icon.WORLDS, t("Świat", "World"), null, into.map { it to it.name }, world) { if (!working) picked = it }
+    if (installed && mods.isEmpty() && place != null) Text(t("Nic tu jeszcze nie ma. Znajdziesz coś w „Przeglądaj” albo dodasz z pliku.", "Nothing here yet. Find something under “Browse” or add a file."), color = Muted)
+    if (installed && mods.isNotEmpty()) Card {
+        Heading(when (kind) { Kind.PACKS -> Icon.PALETTE; Kind.SHADERS -> Icon.SHADER; Kind.DATAPACKS -> Icon.DATAPACK; else -> Icon.MODS }, t("Zainstalowane", "Installed"))
         val due = updates.orEmpty().filter { u -> mods.any { it.key == u.file } }
         for (m in mods) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val u = due.firstOrNull { it.file == m.key }
@@ -422,15 +450,17 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         }
         if (due.isNotEmpty()) Primary(t("Aktualizuj wszystkie (${due.size})", "Update all (${due.size})"), Modifier.fillMaxWidth()) { update(due) }
         else if (updates != null) Text(t("Wszystko, co jest na Modrinth, masz w najnowszej wersji.", "Everything that is on Modrinth is up to date."), color = Muted, fontSize = 13.sp)
-        else Item(Icon.UPDATE, t("Sprawdź aktualizacje", "Check for updates"), t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) { work(null) { updates = Mods.updates(profile, kind) } }
+        else Item(Icon.UPDATE, t("Sprawdź aktualizacje", "Check for updates"), t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) { work(null) { updates = Mods.updates(place!!, kind) } }
         if (working) Text(t("Chwila…", "One moment…"), color = look.light)
     }
     val (from, note) = when (kind) {
         Kind.MODS -> t("Dodaj mod z pliku", "Add a mod from a file") to t("Plik .jar z telefonu", "A .jar file on the phone")
         Kind.PACKS -> t("Dodaj paczkę z pliku", "Add a pack from a file") to t("Plik .zip z telefonu", "A .zip file on the phone")
+        Kind.SHADERS -> t("Dodaj shader z pliku", "Add a shader from a file") to t("Plik .zip z telefonu", "A .zip file on the phone")
+        Kind.DATAPACKS -> t("Dodaj datapack z pliku", "Add a datapack from a file") to t("Plik .zip z telefonu", "A .zip file on the phone")
         Kind.MODPACKS -> t("Wczytaj paczkę z pliku", "Open a modpack file") to t("Plik .mrpack z telefonu", "A .mrpack file on the phone")
     }
-    Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
+    if (kind == Kind.MODPACKS || installed && place != null) Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
     /** One project, with what adds it to the profile; `who` of the friends uses it. */
     @Composable
     fun Result(f: Found, who: String = "") {
@@ -441,6 +471,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                 Text(f.text, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (who.isNotEmpty()) Text(t("Używają: ", "Used by: ") + who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (place == null) return@Row
             if (f.project in added) Icon(Icon.DONE, look.light)
             else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) {
                 if (kind == Kind.MODPACKS) unpack { pack ->
@@ -449,15 +480,15 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                     val v = Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games) ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
                     Mods.download(v, pack, kind.end)
                 }
-                else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, profile, kind, f.project) }
+                else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project) }
             }
         }
     }
     // only while looking around: a search has its own answers
     val liked = popular(Popular::content).filter { it.type == kind.type }
     val named by produceState(emptyList<Found>(), liked.map { it.key }) { value = withContext(Dispatchers.IO) { try { Mods.named(liked.map { it.key }) } catch (e: java.io.IOException) { emptyList() } } }
-    if (asked.isBlank()) PopularCard(named) { f -> liked.firstOrNull { it.key == f.project }?.let { Result(f, it.who) } }
-    Card {
+    if (asked.isBlank() && !installed) PopularCard(named) { f -> liked.firstOrNull { it.key == f.project }?.let { Result(f, it.who) } }
+    if (!installed) Card {
         Heading(Icon.SEARCH, t("Szukaj na Modrinth", "Search on Modrinth"))
         Field(query, t("Nazwa", "Name"), onDone = { pages = 1; asked = query }) { query = it }
         val list = found
@@ -534,7 +565,6 @@ private fun MainActivity.SkinOf(who: Account?) {
             }
         }
     }
-    Item(Icon.CAPE, t("Kosmetyki SlashClient", "SlashClient cosmetics"), t("Peleryny, skrzydła, zwierzaki i sklep za Iskry", "Capes, wings, pets and the shop for Sparks")) { screen = MainActivity.Screen.COSMETICS }
     Item(Icon.IMPORT, t("Wybierz plik ze skinem", "Pick a skin file"), t("PNG 64×64 albo 64×32", "PNG of 64×64 or 64×32")) { pick.launch(arrayOf("image/png")) }
     if (capes.isNotEmpty()) Card {
         Heading(Icon.CAPE, t("Peleryny", "Capes"))

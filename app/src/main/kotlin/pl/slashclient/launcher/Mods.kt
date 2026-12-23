@@ -17,11 +17,14 @@ import org.json.JSONObject
 enum class Kind(val type: String, val loader: String, val folder: String, val end: String) {
     MODS("mod", "fabric", "mods", ".jar"),
     PACKS("resourcepack", "minecraft", "resourcepacks", ".zip"),
+    SHADERS("shader", "iris", "shaderpacks", ".zip"),
+    /** They live in one world, so for them the functions below take the profile as `within` gives it. */
+    DATAPACKS("datapack", "datapack", "datapacks", ".zip"),
     /** Not files in a profile: each one makes a profile (Modpacks). */
     MODPACKS("modpack", "fabric", "", ".mrpack"),
 }
 
-/** A mod or a resource pack in a profile. */
+/** A mod or a pack in a profile. */
 class Mod(val file: File, val id: String, val name: String, val version: String, val on: Boolean) {
     /** The file's name whether it is on or off. */
     val key get() = file.name.removeSuffix(Mods.OFF)
@@ -41,20 +44,25 @@ object Mods {
     /** Mods the launcher itself puts in every profile; a second copy would stop the game. */
     val oursIds = setOf("fabric-api", "fabric", "slashclient-hud")
 
+    /** A world as the place where files go, for datapacks. */
+    fun within(profile: Profile, world: File) = profile.copy(dir = world)
+
     fun ours(name: String) = name.startsWith("fabric-api-") || name.startsWith("slashclient-hud")
 
     fun list(profile: Profile, kind: Kind = Kind.MODS): List<Mod> = File(profile.dir, kind.folder).listFiles().orEmpty()
-        .filter { f -> f.name.removeSuffix(OFF).endsWith(kind.end) && !ours(f.name) || kind == Kind.PACKS && File(f, "pack.mcmeta").exists() }
+        .filter { f -> f.name.removeSuffix(OFF).endsWith(kind.end) && !ours(f.name) || f.isDirectory && kind != Kind.MODS && describe(f, kind) != null }
         .map { f -> describe(f, kind) ?: Mod(f, "", f.name.removeSuffix(OFF), t("nieznany plik", "unknown file"), !f.name.endsWith(OFF)) }
         .sortedBy { it.name.lowercase() }
 
-    /** What the file says about itself; null when it is not a Fabric mod or a resource pack. */
+    /** What the file says about itself; null when it is not what `kind` says. */
     fun describe(f: File, kind: Kind = Kind.MODS): Mod? = try {
-        if (kind == Kind.PACKS) {
-            inside(f, "pack.mcmeta")?.let { text ->
+        val plain = f.name.removeSuffix(OFF).removeSuffix(kind.end)
+        if (kind == Kind.SHADERS) {
+            if (holds(f, "shaders/")) Mod(f, f.name, plain, "", !f.name.endsWith(OFF)) else null
+        } else if (kind == Kind.PACKS || kind == Kind.DATAPACKS) {
+            if (kind == Kind.DATAPACKS && !holds(f, "data/")) null else inside(f, "pack.mcmeta")?.let { text ->
                 val about = JSONObject(text).getJSONObject("pack").opt("description") as? String ?: ""
-                val name = f.name.removeSuffix(OFF).removeSuffix(kind.end)
-                Mod(f, f.name, name, about.replace(Regex("§.|\\s+"), " ").trim(), !f.name.endsWith(OFF))
+                Mod(f, f.name, plain, about.replace(Regex("§.|\\s+"), " ").trim(), !f.name.endsWith(OFF))
             }
         } else {
             inside(f, "fabric.mod.json")?.let { text ->
@@ -70,7 +78,11 @@ object Mods {
 
     /** One file of a zip or of a folder, which a resource pack can also be. */
     private fun inside(f: File, name: String): String? =
-        if (f.isDirectory) File(f, name).readText() else ZipFile(f).use { zip -> zip.getEntry(name)?.let { e -> zip.getInputStream(e).use { String(it.readBytes()) } } }
+        if (f.isDirectory) File(f, name).let { if (it.exists()) it.readText() else null } else ZipFile(f).use { zip -> zip.getEntry(name)?.let { e -> zip.getInputStream(e).use { String(it.readBytes()) } } }
+
+    /** Whether it has anything in this folder. */
+    private fun holds(f: File, folder: String) =
+        if (f.isDirectory) File(f, folder).isDirectory else ZipFile(f).use { zip -> zip.entries().asSequence().any { it.name.startsWith(folder) } }
 
     fun turn(m: Mod, on: Boolean) = m.file.replace(File(m.file.parentFile, m.key + if (on) "" else OFF))
 
@@ -102,11 +114,16 @@ object Mods {
         }
     }
 
-    private fun notOne(kind: Kind) = Problem(if (kind == Kind.PACKS) t("To nie jest paczka zasobów do Minecrafta Java.", "This is not a resource pack for Minecraft Java.") else t("To nie jest mod do Fabrica.", "This is not a Fabric mod."))
+    private fun notOne(kind: Kind) = Problem(when (kind) {
+        Kind.PACKS -> t("To nie jest paczka zasobów do Minecrafta Java.", "This is not a resource pack for Minecraft Java.")
+        Kind.SHADERS -> t("To nie jest paczka shaderów.", "This is not a shader pack.")
+        Kind.DATAPACKS -> t("To nie jest datapack.", "This is not a datapack.")
+        else -> t("To nie jest mod do Fabrica.", "This is not a Fabric mod.")
+    })
 
     fun search(query: String, kind: Kind, versions: List<String>, offset: Int = 0): List<Found> {
         val facets = JSONArray().put(JSONArray().put("project_type:${kind.type}")).put(JSONArray(versions.map { "versions:$it" }))
-        if (kind != Kind.PACKS) facets.put(JSONArray().put("categories:${kind.loader}"))
+        if (kind != Kind.PACKS && kind != Kind.SHADERS) facets.put(JSONArray().put("categories:${kind.loader}"))
         val hits = JSONObject(ask("/search?query=${enc(query)}&facets=${enc(facets.toString())}&limit=20&offset=$offset&index=${if (query.isBlank()) "downloads" else "relevance"}")).getJSONArray("hits")
         return hits.objects().filter { it.getString("project_id") != FABRIC_API }
             .map { Found(it.getString("project_id"), it.getString("title"), it.optString("description"), it.optString("author"), it.optString("icon_url"), it.optLong("downloads")) }
@@ -137,7 +154,7 @@ object Mods {
     }
 
     fun projects(profile: Profile): Set<String> {
-        val here = list(profile).map { it.id }.toSet() + list(profile, Kind.PACKS).map { it.key }
+        val here = list(profile).map { it.id }.toSet() + listOf(Kind.PACKS, Kind.SHADERS, Kind.DATAPACKS).flatMap { k -> list(profile, k).map { it.key } }
         return added(profile).let { j -> j.keys().asSequence().filter { j.optString(it) in here }.toSet() }
     }
 
@@ -188,7 +205,7 @@ object Mods {
                 // one the player already has stays the way it is
                 if (id != project && m.id in here || m.id in oursIds) continue
                 val key = put(profile, kind, m.file, m, name, if (id == project) update?.file else null)
-                if (kind == Kind.PACKS) known[id] = key
+                if (kind != Kind.MODS) known[id] = key
                 if (kind == Kind.PACKS && update != null && key != update.file) keepOn(profile, update.file, key)
             }
             remember(profile, known)

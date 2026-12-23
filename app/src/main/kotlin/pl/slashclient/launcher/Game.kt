@@ -48,6 +48,12 @@ class Settings(private val context: Context) {
     var vibration: Boolean
         get() = prefs.getBoolean("vibration", true)
         set(v) = prefs.edit().putBoolean("vibration", v).apply()
+    var style: ButtonStyle
+        get() = ButtonStyle.entries.find { it.name == prefs.getString("buttonStyle", null) } ?: ButtonStyle.DARK
+        set(v) = prefs.edit().putString("buttonStyle", v.name).apply()
+    var colour: ButtonColour
+        get() = ButtonColour.entries.find { it.name == prefs.getString("buttonColour", null) } ?: ButtonColour.BLUE
+        set(v) = prefs.edit().putString("buttonColour", v.name).apply()
     var opacity: Int
         get() = prefs.getInt("opacity", 60)
         set(v) = prefs.edit().putInt("opacity", v).apply()
@@ -61,6 +67,10 @@ class Settings(private val context: Context) {
     var chatNotes: Boolean
         get() = prefs.getBoolean("chatNotes", true)
         set(v) = prefs.edit().putBoolean("chatNotes", v).apply()
+    /** When a benchmark ended whose result the player has not seen yet; 0 for none. */
+    var benchmark: Long
+        get() = File(context.filesDir, "benchmark-new").let { if (it.exists()) it.lastModified() else 0 }
+        set(v) { File(context.filesDir, "benchmark-new").run { if (v == 0L) delete() else writeText("") } }
     var seenExit: Long
         get() = prefs.getLong("seenExit", 0)
         set(v) = prefs.edit().putLong("seenExit", v).apply()
@@ -78,15 +88,38 @@ object Options {
     fun read(file: File): Map<String, String> = if (!file.exists()) emptyMap() else
         file.readLines().filter { ':' in it }.associate { it.substringBefore(':') to it.substringAfter(':') }
 
-    fun change(file: File, values: Map<String, String>) {
-        val lines = (if (file.exists()) file.readLines() else emptyList()).filter { it.substringBefore(':') !in values }
+    fun change(file: File, values: Map<String, String>, without: Set<String> = emptySet()) {
+        val lines = (if (file.exists()) file.readLines() else emptyList()).filter { it.substringBefore(':').let { k -> k !in values && k !in without } }
         file.parentFile!!.mkdirs()
         val part = File(file.path + ".part")
         part.writeText((lines + values.map { "${it.key}:${it.value}" }).joinToString("\n", postfix = "\n"))
         part.replace(file)
     }
 
+    /** Other values for one start of the game; the player's own wait beside the file. */
+    fun lend(file: File, values: Map<String, String>) {
+        val own = read(file)
+        val kept = org.json.JSONObject()
+        for (k in values.keys) kept.put(k, own[k] ?: org.json.JSONObject.NULL)
+        val part = File(file.path + ".part")
+        part.writeText(kept.toString())
+        part.replace(File(file.path + LENT))
+        change(file, values)
+    }
+
+    /** The player's own values are back, also after a game that Android closed. */
+    fun giveBack(file: File) {
+        val lent = File(file.path + LENT)
+        if (!lent.exists()) return
+        val kept = org.json.JSONObject(lent.readText())
+        val names = kept.keys().asSequence().toSet()
+        change(file, names.filter { !kept.isNull(it) }.associateWith { kept.getString(it) }, names)
+        lent.delete()
+    }
+    private const val LENT = ".lent"
+
     fun beforeStart(file: File, polish: Boolean) {
+        giveBack(file)
         val first = mapOf(
             "maxFps" to "60", "renderDistance" to "8", "onboardAccessibility" to "false", "tutorialStep" to "none",
             "lang" to if (polish) "pl_pl" else "en_us",
@@ -105,6 +138,10 @@ object Game {
 
     @JvmStatic
     private external fun missingVulkan(): String
+
+    /** In the game's process, with libslashvulkan.so loaded: starts counting frames, or ends it and gives how many microseconds each took. */
+    @JvmStatic
+    external fun frames(on: Boolean): IntArray
 
     /** In the game's process: its focused text field as top * 65536 + height, or -1 without one. */
     @JvmStatic

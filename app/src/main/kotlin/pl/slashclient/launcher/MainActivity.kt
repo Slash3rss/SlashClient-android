@@ -101,7 +101,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, READ, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD, COMMUNITIES, COMMUNITY, CLAN, BUGS }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, NEWS, WIKI, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD, COMMUNITIES, COMMUNITY, CLAN, BUGS, BENCHMARK }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -217,6 +217,11 @@ class MainActivity : ComponentActivity() {
             } catch (e: java.io.IOException) {
                 android.util.Log.i("SlashClient", "update check: $e") // asks again the next time
             }
+        }
+        val settings = Settings(this)
+        if (settings.benchmark != 0L) {
+            settings.benchmark = 0
+            screen = Screen.BENCHMARK
         }
         playIfWaiting()
         // Android writes down how the game ended a moment after this screen is back
@@ -396,10 +401,10 @@ class MainActivity : ComponentActivity() {
 
     internal fun back() {
         screen = when (screen) {
-            Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE, Screen.BUGS -> Screen.SETTINGS
-            Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS, Screen.COMMUNITIES, Screen.CLAN -> Screen.FRIENDS
+            Screen.LICENCES, Screen.STORAGE, Screen.BUGS, Screen.BENCHMARK -> Screen.SETTINGS
+            Screen.REWARDS -> if (player == null) Screen.HOME else Screen.FRIENDS
+            Screen.CHAT, Screen.ACCOUNT, Screen.COMMUNITIES, Screen.CLAN -> Screen.FRIENDS
             Screen.COMMUNITY -> Screen.COMMUNITIES
-            Screen.COSMETICS -> Screen.SKIN
             Screen.CLOUD -> Screen.PROFILES
             else -> Screen.HOME
         }
@@ -420,7 +425,8 @@ class MainActivity : ComponentActivity() {
         Screen.CONSOLE -> ConsolePage()
         Screen.STORAGE -> StoragePage()
         Screen.SERVERS -> ServersPage()
-        Screen.READ -> ReadPage()
+        Screen.NEWS -> ReadPage(false)
+        Screen.WIKI -> ReadPage(true)
         Screen.FRIENDS -> FriendsPage()
         Screen.CHAT -> ChatPage()
         Screen.ACCOUNT -> AccountPage()
@@ -431,6 +437,7 @@ class MainActivity : ComponentActivity() {
         Screen.COMMUNITY -> CommunityPage()
         Screen.CLAN -> ClanPage()
         Screen.BUGS -> BugsPage()
+        Screen.BENCHMARK -> BenchmarkPage()
     }
 
     @Composable
@@ -443,34 +450,31 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** Everything the launcher has besides Play: its sign, its name, where it leads. */
+    /** As in the launcher for a PC, in the same order: its sign, its name, where it leads. */
     @Composable
     private fun tabs(): List<Triple<String, String, () -> Unit>> = listOf(
         Triple(Icon.PROFILES, t("Profile", "Profiles")) { screen = Screen.PROFILES },
         Triple(Icon.MODS, t("Mody", "Mods")) { screen = Screen.MODS },
         Triple(Icon.SERVERS, t("Serwery", "Servers")) { screen = Screen.SERVERS },
         Triple(Icon.FRIENDS, t("Znajomi", "Friends") + (social?.state?.collectAsState()?.value?.unread?.takeIf { it > 0 }?.let { " ($it)" } ?: "")) { screen = Screen.FRIENDS },
-        Triple(Icon.WORLDS, t("Światy", "Worlds")) { screen = Screen.WORLDS },
-        Triple(Icon.GALLERY, t("Galeria", "Gallery")) { screen = Screen.GALLERY },
-        Triple(Icon.SKIN, "Skin") { screen = Screen.SKIN },
-        Triple(Icon.STATS, t("Statystyki", "Statistics")) { screen = Screen.STATS },
-        Triple(Icon.READ, t("Nowości i wiki", "News and wiki")) { screen = Screen.READ },
-        Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
+        Triple(Icon.USER, t("Konta", "Accounts")) { screen = Screen.ACCOUNTS },
+        Triple(Icon.TROPHY, t("Osiągnięcia", "Achievements")) { player = null; screen = Screen.REWARDS },
+        Triple(Icon.READ, "Wiki") { screen = Screen.WIKI },
         Triple(Icon.SETTINGS, t("Ustawienia", "Settings")) { screen = Screen.SETTINGS },
+        // a PC has no buttons on the screen, so this has no place there to follow
+        Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
     )
 
     private fun lit(icon: String) = when (screen) {
-        Screen.PROFILES, Screen.CLOUD -> icon == Icon.PROFILES
+        Screen.PROFILES, Screen.CLOUD, Screen.WORLDS, Screen.GALLERY, Screen.STATS -> icon == Icon.PROFILES
         Screen.MODS -> icon == Icon.MODS
-        Screen.WORLDS -> icon == Icon.WORLDS
-        Screen.SKIN, Screen.COSMETICS -> icon == Icon.SKIN
-        Screen.GALLERY -> icon == Icon.GALLERY
-        Screen.STATS -> icon == Icon.STATS
+        Screen.ACCOUNTS, Screen.SKIN, Screen.COSMETICS -> icon == Icon.USER
         Screen.SERVERS -> icon == Icon.SERVERS
-        Screen.READ -> icon == Icon.READ
-        Screen.SETTINGS, Screen.LICENCES, Screen.CONSOLE, Screen.STORAGE, Screen.BUGS -> icon == Icon.SETTINGS
-        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT, Screen.REWARDS, Screen.COMMUNITIES, Screen.COMMUNITY, Screen.CLAN -> icon == Icon.FRIENDS
-        Screen.HOME, Screen.ACCOUNTS -> false
+        Screen.WIKI -> icon == Icon.READ
+        Screen.REWARDS -> icon == if (player == null) Icon.TROPHY else Icon.FRIENDS
+        Screen.SETTINGS, Screen.LICENCES, Screen.STORAGE, Screen.BUGS, Screen.BENCHMARK -> icon == Icon.SETTINGS
+        Screen.FRIENDS, Screen.CHAT, Screen.ACCOUNT, Screen.COMMUNITIES, Screen.COMMUNITY, Screen.CLAN -> icon == Icon.FRIENDS
+        Screen.HOME, Screen.NEWS, Screen.CONSOLE -> false
     }
 
     /** Under each other in the side bar, two in a row on a phone held upright. */
@@ -547,7 +551,19 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    internal fun PageTitle(title: String) = Row(
+    internal fun PageTitle(title: String) = Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        BackRow(title)
+        // what a PC shows inside one tab stays together here too
+        val together = listOf(
+            listOf(Screen.PROFILES to t("Profile", "Profiles"), Screen.WORLDS to t("Światy", "Worlds"), Screen.GALLERY to t("Galeria", "Gallery"), Screen.STATS to t("Statystyki", "Statistics")),
+            listOf(Screen.ACCOUNTS to t("Konta", "Accounts"), Screen.SKIN to "Skin", Screen.COSMETICS to t("Kosmetyki", "Cosmetics")),
+            listOf(Screen.NEWS to t("Nowości", "News"), Screen.CONSOLE to t("Konsola", "Console")),
+        ).firstOrNull { all -> all.any { it.first == screen } }
+        if (together != null) Chips(together, screen) { screen = it }
+    }
+
+    @Composable
+    private fun BackRow(title: String) = Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = t("Wróć", "Back")) { onBackPressedDispatcher.onBackPressed() }.padding(vertical = 8.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
@@ -591,6 +607,11 @@ class MainActivity : ComponentActivity() {
                 UpdateItem()
                 ComeBack()
                 if (!wide) Tabs(2)
+                // on a PC these are under Play too
+                Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { Nav(Icon.NEWS, t("Nowości", "News"), false) { screen = Screen.NEWS } }
+                    Box(Modifier.weight(1f)) { Nav(Icon.CONSOLE, t("Konsola", "Console"), false) { screen = Screen.CONSOLE } }
+                }
             }
             PlayBar(state, wide)
         }
@@ -733,6 +754,7 @@ class MainActivity : ComponentActivity() {
             Text(t("Teraz: ", "Now: ") + now, color = Muted, fontSize = 13.sp)
             if (checkSelfPermission(Heat.PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) Text(t("Temperaturę procesora i grafiki Android pokaże dopiero po zezwoleniu nadanym z komputera.", "Android shows the temperature of the processor and the graphics only after a permission given from a computer."), color = Muted, fontSize = 13.sp)
         }
+        Item(Icon.STATS, "Benchmark", t("Ile FPS wyciąga ten telefon", "How many FPS this phone reaches")) { screen = Screen.BENCHMARK }
         Choice(Icon.MEMORY, t("Pamięć dla gry", "Memory for the game"), t("Zbyt duża sprawi, że Android zamknie grę w tle.", "Too much makes Android close the game in the background."), listOf(1536 to "1,5 GB", 2048 to "2 GB", 3072 to "3 GB", 4096 to "4 GB"), memory) { memory = it; s.memory = it }
         Card {
             Heading(Icon.LOOK, t("Czułość rozglądania: $turn%", "Look sensitivity: $turn%"))
@@ -747,8 +769,6 @@ class MainActivity : ComponentActivity() {
             // the screen is made anew, which would stop what is going on
             if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.scale) { s.scale = it; recreate() }
         }
-        Item(Icon.USER, t("Konta Microsoft", "Microsoft accounts"), accounts.joinToString { it.name }.ifEmpty { t("Brak konta", "No account") }) { screen = Screen.ACCOUNTS }
-        Item(Icon.CONSOLE, t("Konsola", "Console"), t("Log ostatniej gry: szukaj w nim albo go udostępnij", "The last game's log: search it or share it")) { screen = Screen.CONSOLE }
         BugsItem()
         UpdateSettings(s)
         Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }

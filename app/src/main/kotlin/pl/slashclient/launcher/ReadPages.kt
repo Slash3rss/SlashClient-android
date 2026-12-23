@@ -139,9 +139,9 @@ private class Reading(val title: String, val wiki: Wiki?, val anchor: String?, v
 private enum class Part { MINECRAFT, OURS, WIKI }
 
 @Composable
-internal fun MainActivity.ReadPage() {
+internal fun MainActivity.ReadPage(ofWiki: Boolean) {
     val opened = remember { mutableStateListOf<Reading>() }
-    var chosen by remember { mutableStateOf<Pair<Part, Wiki?>>(Part.MINECRAFT to null) }
+    var chosen by remember { mutableStateOf<Pair<Part, Wiki?>?>(null) }
     // an older server has no changelog or wiki, or its owner switched them off
     var ours by remember { mutableStateOf<Pair<List<Release>, Boolean>?>(null) }
     var noOurs by remember { mutableStateOf(false) }
@@ -160,13 +160,13 @@ internal fun MainActivity.ReadPage() {
         ReadingPage(r) { page, anchor -> r.wiki?.let { w -> opened.add(reading(w, page, page, anchor)) } }
         return
     }
-    val parts = listOfNotNull(Part.MINECRAFT to null, (Part.OURS to null).takeIf { !noOurs }) + Wiki.all().filter { it != Wiki.SLASHCLIENT || !noWiki }.map { Part.WIKI to it }
-    if (chosen !in parts) chosen = parts[0]
-    val (part, wiki) = chosen
+    val parts: List<Pair<Part, Wiki?>> = if (!ofWiki) listOfNotNull(Part.MINECRAFT to null, (Part.OURS to null).takeIf { !noOurs }) else Wiki.all().filter { it != Wiki.SLASHCLIENT || !noWiki }.map { Part.WIKI to it }
+    val now = chosen?.takeIf { it in parts } ?: parts[0]
+    val (part, wiki) = now
     val chips = @Composable {
-        Chips(parts.map { p -> p to when (p.first) { Part.MINECRAFT -> t("Nowości: Minecraft", "News: Minecraft"); Part.OURS -> t("Nowości: SlashClient", "News: SlashClient"); Part.WIKI -> "Wiki: ${p.second!!.title}" } }, chosen) { chosen = it }
+        Chips(parts.map { p -> p to when (p.first) { Part.MINECRAFT -> t("Nowości: Minecraft", "News: Minecraft"); Part.OURS -> t("Nowości: SlashClient", "News: SlashClient"); Part.WIKI -> "Wiki: ${p.second!!.title}" } }, now) { chosen = it }
     }
-    val state = lists.getOrPut(chosen) { LazyListState() }
+    val state = lists.getOrPut(now) { LazyListState() }
     when (part) {
         Part.MINECRAFT -> MinecraftNews(state, chips) { opened.add(it) }
         Part.OURS -> OurNews(state, chips, ours, { round++ }, { ours = it }) { opened.add(it) }
@@ -188,7 +188,7 @@ private fun MainActivity.MinecraftNews(state: LazyListState, chips: @Composable 
         trouble = false
         try { all = withContext(Dispatchers.IO) { News.minecraft(cacheDir) } } catch (e: IOException) { trouble = true }
     }
-    Rows(t("Nowości i wiki", "News and wiki"), state) {
+    Rows(if (screen == MainActivity.Screen.WIKI) "Wiki" else t("Nowości", "News"), state) {
         item { chips() }
         item { Chips(listOf(0 to t("Wszystkie", "All"), 1 to t("Wydania", "Releases"), 2 to t("Testowe", "Snapshots")), kind) { kind = it } }
         if (trouble) item { Item(Icon.UNDO, t("Spróbuj jeszcze raz", "Try again"), offline) { round++ } }
@@ -209,7 +209,7 @@ private fun MainActivity.MinecraftNews(state: LazyListState, chips: @Composable 
 }
 
 @Composable
-private fun MainActivity.OurNews(state: LazyListState, chips: @Composable () -> Unit, list: Pair<List<Release>, Boolean>?, again: () -> Unit, more: (Pair<List<Release>, Boolean>) -> Unit, open: (Reading) -> Unit) = Rows(t("Nowości i wiki", "News and wiki"), state) {
+private fun MainActivity.OurNews(state: LazyListState, chips: @Composable () -> Unit, list: Pair<List<Release>, Boolean>?, again: () -> Unit, more: (Pair<List<Release>, Boolean>) -> Unit, open: (Reading) -> Unit) = Rows(if (screen == MainActivity.Screen.WIKI) "Wiki" else t("Nowości", "News"), state) {
     item { chips() }
     item { Text(t("Zmiany w launcherze na komputer i w modzie SlashClient.", "Changes in the launcher for computers and in the SlashClient mod."), color = Muted, fontSize = 13.sp) }
     if (list == null) item { Item(Icon.UNDO, t("Spróbuj jeszcze raz", "Try again"), t("Wczytuję… Jeśli to trwa długo, sprawdź internet.", "Loading… If it takes long, check your connection.")) { again() } }
@@ -248,7 +248,7 @@ private fun MainActivity.WikiList(wiki: Wiki, state: LazyListState, chips: @Comp
             trouble = true
         }
     }
-    Rows(t("Nowości i wiki", "News and wiki"), state) {
+    Rows(if (screen == MainActivity.Screen.WIKI) "Wiki" else t("Nowości", "News"), state) {
         item { chips() }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
