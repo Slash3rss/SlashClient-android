@@ -9,7 +9,7 @@ dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launch
 1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs`
 2. `bash tools/fetch-sources.sh`
 3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`), potem `bash native/gl/build.sh arm64-v8a` – OpenGL dla starszych wersji gry
-4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` (z `hud/build-all.sh` launchera na PC: `hud/build/bundle`)
+4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` (z `hud/build-all.sh` launchera na PC: `hud/build/bundle`) – wersje gry są w `VERSIONS` na górze skryptu
 5. `./gradlew testDebugUnitTest assembleDebug -Pabi=arm64-v8a`
 
 Emulator: `bash tools/emulator-layer/build.sh <numer>` (brakujące rozszerzenie Vulkana), potem `bash tools/play.sh`
