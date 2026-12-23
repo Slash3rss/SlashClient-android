@@ -1,5 +1,6 @@
 package pl.slashclient.boot;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.net.spi.InetAddressResolver;
@@ -35,8 +36,28 @@ public class Main {
         });
         // asked once, Java remembers it: a mod (MidnightLib) turns the desktop windows on, which Android does not have, and then no picture loads
         java.awt.GraphicsEnvironment.isHeadless();
+        String lwjgl = System.getProperty("slash.lwjgl");
+        if (lwjgl != null) olderLwjgl(lwjgl);
         // the game shows its own error screens; what gets past them must reach the log
         Class.forName(System.getProperty("slash.main")).getMethod("main", String[].class).invoke(null, (Object) args);
+    }
+
+    /**
+     * Versions before 26.3 bring an older LWJGL, whose Java side needs its own natives: liblwjgl333*.so for "333". LWJGL looks
+     * for the usual names, so they get these in a folder of links, which it searches before the app's own.
+     */
+    static void olderLwjgl(String tag) throws IOException {
+        String libs = System.getProperty("org.lwjgl.librarypath");
+        Path dir = Files.createDirectories(Path.of(System.getProperty("java.io.tmpdir"), "lwjgl" + tag));
+        try (var all = Files.newDirectoryStream(Path.of(libs), "liblwjgl" + tag + "*.so")) {
+            for (Path lib : all) {
+                Path link = dir.resolve(lib.getFileName().toString().replace(tag, ""));
+                // Android moves the app's folder with every update
+                Files.deleteIfExists(link);
+                Files.createSymbolicLink(link, lib);
+            }
+        }
+        System.setProperty("org.lwjgl.librarypath", dir + ":" + libs);
     }
 
     static String dnsUrls() {

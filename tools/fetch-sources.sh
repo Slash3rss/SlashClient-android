@@ -7,6 +7,9 @@ get SPIRV-Cross https://github.com/KhronosGroup/SPIRV-Cross 41c2648c7d1d45b9c979
 get freetype https://github.com/freetype/freetype d23519ac7554609760987cd1731b19795758fb82
 get libffi https://github.com/libffi/libffi 720d8f0c4f3f9b22135ab766c47fb5769cfcd41f
 get lwjgl3 https://github.com/LWJGL/lwjgl3 30fac9b95f99cda97312232be25ba55297bf9951
+# for the game versions before 26.3
+get lwjgl3-3.3.3 https://github.com/LWJGL/lwjgl3 f0ec1437a6149dae00eaa27c47268e5e4efb129f
+get lwjgl3-3.4.1 https://github.com/LWJGL/lwjgl3 b800ccffab14396fc529ddb6c931b7c5c5226763
 get openal-soft https://github.com/kcat/openal-soft dc7d7054a5b4f3bec1dc23a42fd616a0847af948
 get shaderc https://github.com/google/shaderc 159cccb8c9cd6df56050da7c9c8b205c51c878ed
 (cd third_party/shaderc && python utils/git-sync-deps)
