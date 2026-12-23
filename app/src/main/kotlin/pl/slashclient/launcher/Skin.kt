@@ -119,6 +119,27 @@ object Skins {
         }
     }
 
+    /** Grows when a skin changes, so the heads on screen are cut again. */
+    val changed = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private fun headFile(context: Context, account: Account) = File(context.cacheDir, "heads/${account.uuid.replace("-", "")}.png")
+
+    /** The face with what is worn over it, 8x8, as last seen; null before the first time. */
+    fun savedHead(context: Context, account: Account): Bitmap? = headFile(context, account).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path, BitmapFactory.Options().apply { inScaled = false }) }
+
+    /** The same from the skin the account wears now; null when it has a default one. */
+    fun head(context: Context, account: Account): Bitmap? {
+        val skin = current(account)?.picture ?: return null
+        val head = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 8) for (x in 0 until 8) {
+            val over = skin.getPixel(40 + x, 8 + y)
+            head.setPixel(x, y, if (over ushr 24 > 127) over else skin.getPixel(8 + x, 8 + y))
+        }
+        val file = headFile(context, account)
+        file.parentFile!!.mkdirs()
+        file.outputStream().use { head.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return head
+    }
+
     fun upload(context: Context, account: Account, skin: Skin, name: String?) {
         if (skin.png.size > Skin.MAX) throw Problem(t("Plik skina jest za duży (najwyżej 24 KB).", "The skin file is too big (24 KB at most)."))
         // the skin worn so far stays on the phone, to go back to
@@ -133,6 +154,7 @@ object Skins {
         val (status, _) = request("$API/skins", account.token, "multipart/form-data; boundary=$line", head.toByteArray() + skin.png + "\r\n--$line--\r\n".toByteArray())
         check(status, t("Minecraft nie przyjął tego skina.", "Minecraft did not accept this skin."))
         keep(context, skin, name)
+        changed.value++
     }
 
     private fun dir(context: Context) = File(context.filesDir, "skins")

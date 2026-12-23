@@ -190,7 +190,7 @@ private fun MainActivity.PlayerProfile(s: Social, handle: String, own: Boolean, 
     val url = s.server + p.optString("url").ifEmpty { "/u/${android.net.Uri.encode(handle)}" }
     Item(Icon.WEB, t("Otwórz profil na stronie", "Open the profile on the website"), url.removePrefix("https://")) { open(url) }
     Item(Icon.SHARE, t("Wyślij link do profilu", "Send a link to the profile"), t("Do dowolnej aplikacji", "To any app")) { send(url) }
-    if (own) Item(Icon.SETTINGS, t("Co widzą inni", "What others see"), t("Prywatność profilu ustawisz na stronie, po zalogowaniu", "Set the profile's privacy on the website, after signing in")) { open(s.server + t("/konto", "/account")) }
+    if (own) Item(Icon.SETTINGS, t("Co widzą inni", "What others see"), t("Prywatność profilu", "The profile's privacy")) { screen = MainActivity.Screen.ACCOUNT }
 }
 
 @Composable

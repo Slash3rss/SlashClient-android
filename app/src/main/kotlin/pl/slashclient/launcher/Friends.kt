@@ -78,7 +78,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 
-private val Online = Color(0xFF22C55E)
+internal val Online = Color(0xFF22C55E)
 
 /** What was typed and not sent, by conversation: turning the phone or a look elsewhere keeps it. */
 internal val drafts = mutableStateMapOf<String, String>()
@@ -131,7 +131,7 @@ private fun legal(doc: String) = when (doc) {
     else -> t("/regulamin", "/terms")
 }
 
-private fun statusName(s: String) = when (s) {
+internal fun statusName(s: String) = when (s) {
     "away" -> t("Zaraz wracam", "Away")
     "busy" -> t("Nie przeszkadzać", "Do not disturb")
     "invisible" -> t("Niewidoczny", "Invisible")
@@ -170,7 +170,10 @@ internal fun MainActivity.PersonRow(p: Person, line: String, dot: Color? = null,
     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
     Face(p, dot)
-    Names(p.name, line)
+    Column(Modifier.weight(1f)) {
+        Nick(p.name, (p as? Friend)?.rank, (p as? Friend)?.clan.orEmpty())
+        Text(line, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
     Unread(unread)
     tools()
 }
@@ -208,8 +211,12 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
     val me = state.me
     Card {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (me != null) Face(me)
-            Names(me?.name ?: "SlashClient", if (state.connected) "@${me?.handle} · ${statusName(state.status)}" else t("Łączenie…", "Connecting…"))
+            val clan by s.clans.state.collectAsState()
+            if (me != null) OwnFace(me, state)
+            Column(Modifier.weight(1f)) {
+                Nick(me?.name ?: "SlashClient", me?.rank, clan?.clan?.tag.orEmpty())
+                Text(if (state.connected) "@${me?.handle} · ${statusName(state.status)}" else t("Łączenie…", "Connecting…"), color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Tool(Icon.SETTINGS, t("Konto i czat", "Account and chat")) { screen = MainActivity.Screen.ACCOUNT }
         }
     }
@@ -238,6 +245,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             }
         }
     }
+    Suggestions(state)
     val nick = query.trim().removePrefix("@")
     Field(query, t("Szukaj albo wpisz nick, żeby zaprosić", "Search, or type a nick to invite")) { query = it.take(32) }
     if (nick.isNotEmpty() && state.friends.none { it.handle.equals(nick, true) }) Item(Icon.INVITE, t("Zaproś @$nick", "Invite @$nick"), t("Nick w SlashClient", "A SlashClient nick")) {
@@ -257,22 +265,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
         ) {
             f.stream?.let { st -> Text("LIVE", Modifier.clip(CircleShape).background(Color(0xFFDC2626)).clickable(onClickLabel = t("Oglądaj: ${st.name}", "Watch: ${st.name}")) { open(st.url) }.padding(horizontal = 10.dp, vertical = 6.dp), Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             if (f.muted) Icon(Icon.MUTED, Faint, 13.sp)
-            Box {
-                var open by remember { mutableStateOf(false) }
-                Tool(Icon.MORE, t("Więcej: ${f.name}", "More: ${f.name}")) { open = true }
-                DropdownMenu(open, { open = false }, containerColor = Panel) {
-                    DropdownMenuItem({ Text(t("Profil i osiągnięcia", "Profile and achievements")) }, { open = false; player = f; screen = MainActivity.Screen.REWARDS })
-                    DropdownMenuItem({ Text(if (f.muted) t("Wyłącz wyciszenie", "Unmute") else t("Wycisz powiadomienia", "Mute notifications")) }, { open = false; talk { it.mute(f, !f.muted) } })
-                    DropdownMenuItem({ Text(t("Usuń ze znajomych", "Remove from friends"), color = Bad) }, {
-                        open = false
-                        sure = Triple(t("Usunąć ${f.name} ze znajomych?", "Remove ${f.name} from friends?"), t("Znikniecie sobie nawzajem z list znajomych. Zaproszenie możesz wysłać ponownie w każdej chwili.", "You both disappear from each other's friends list. You can send a new invitation at any time.")) { talk { it.remove(f) } }
-                    })
-                    if (state.blocked != null) DropdownMenuItem({ Text(t("Zablokuj", "Block"), color = Bad) }, {
-                        open = false
-                        sure = Triple(t("Zablokować ${f.name}?", "Block ${f.name}?"), t("Znikniecie sobie nawzajem z list znajomych i ta osoba nie zaprosi Cię ponownie. Odblokować możesz na dole tej strony.", "You both disappear from each other's friends list and they cannot invite you again. You can unblock them at the bottom of this page.")) { talk { it.block(f) } }
-                    })
-                }
-            }
+            FriendMenu(f, state)
         }
     }
     PartyCard(state)
@@ -286,6 +279,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             Box(Modifier.size(40.dp).glass(10.dp, Well), Alignment.Center) { Icon(if (g.clan) Icon.CLAN else Icon.GROUP, look.light) }
             Names(g.name, g.members.joinToString { it.name })
             Unread(g.unread)
+            if (g.unread > 0) More(t("Więcej: ${g.name}", "More: ${g.name}"), listOf(Option(t("Oznacz jako przeczytane", "Mark as read")) { talk { it.read(g.id, true) } }))
         }
         if (grouping) {
             var name by remember { mutableStateOf("") }
@@ -372,6 +366,7 @@ internal fun MainActivity.ChatPage() {
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { PageTitle(friend?.name ?: g?.name ?: t("Czat", "Chat")) }
+            if (friend != null) FriendMenu(friend, state)
             if (g != null) Tool(Icon.GROUP, t("Kto jest w grupie", "Who is in the group"), if (members) look.light else Muted) { members = !members }
         }
         val line = when {
@@ -396,6 +391,9 @@ internal fun MainActivity.ChatPage() {
                 val role = clan?.clan?.takeIf { it.chat == id }?.members?.find { it.optString("id") == m.from }?.optString("role")
                 Bubble(m, messages.getOrNull(i + 1), state, group, g, listOfNotNull(
                     if (open?.canEdit(m, state.me?.id) == true) Option(t("Edytuj", "Edit")) { editing = m; edited = m.text } else null,
+                    if (open?.editMs != null && m.picture != null && m.from == state.me?.id) Option(t("Usuń zdjęcie", "Delete the picture"), true) {
+                        sure = Sure(t("Usunąć zdjęcie?", "Delete the picture?"), t("Wiadomość zostanie z napisem „Zdjęcie usunięte”. Tego nie da się cofnąć.", "The message stays and says “Picture deleted”. This cannot be undone."), t("Usuń", "Delete")) { talk { it.deletePicture(open, m) } }
+                    } else null,
                     if (open?.canDelete(m, state.me?.id, role) == true) Option(t("Usuń", "Delete"), true) {
                         sure = Sure(
                             t("Usunąć wiadomość?", "Delete the message?"), if (group) t("Zniknie u wszystkich w grupie. Tego nie da się cofnąć.", "It disappears for everyone in the group. This cannot be undone.") else t("Zniknie u Was obojga. Tego nie da się cofnąć.", "It disappears for both of you. This cannot be undone."),
@@ -656,6 +654,8 @@ internal fun MainActivity.AccountPage() = Page(t("Konto i czat", "Account and ch
             if (a != null && me.minecraft.none { it.first == a.uuid.replace("-", "") }) TextButton({ signInFriends(link = true) }) { Text(t("Podepnij ${a.name}", "Link ${a.name}")) }
         }
     }
+    state.me?.let { BadgeChoice(it) }
+    Privacy(state)
     StreamsCard(s)
     state.keys?.takeIf { it.supported }?.let { Encryption(it) }
     Item(Icon.SIGN_OUT, t("Wyloguj się ze znajomych", "Sign out of friends"), t("Klucz czatu zostaje na telefonie", "The chat key stays on the phone")) { talk { it.signOut(); screen = MainActivity.Screen.FRIENDS } }

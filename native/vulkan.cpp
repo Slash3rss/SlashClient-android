@@ -7,6 +7,7 @@
 #include <dlfcn.h>
 #include <string.h>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 #include <vulkan/vulkan.h>
 
@@ -90,11 +91,18 @@ static VKAPI_ATTR VkResult VKAPI_CALL quietExtensions(const char* layer, uint32_
     return r;
 }
 
-// Cheaper phones and tablets (Mali-G57) lack two things the game refuses to start without, though it can do without them:
+// Cheaper phones and tablets (Mali-G57) lack three things the game refuses to start without, though it can do without them:
 // - VK_EXT_vertex_attribute_divisor: the game only ever asks for a step of 1, which is what Vulkan does anyway;
 // - multiDrawIndirect: many draws in one call, which are the same as that many calls with one draw.
-// So the game is told they are there, the driver is not asked for them, and the two calls below make up for it.
-static bool ownDivisor, ownMulti;
+// - VK_KHR_push_descriptor (only 26.3 asks for it): what a draw reads, given right in the list of commands. We write it
+//   into an ordinary descriptor set instead.
+// So the game is told they are there, the driver is not asked for them, and the calls below make up for it.
+static bool ownDivisor, ownMulti, ownPush;
+static PFN_vkGetPhysicalDeviceProperties2 properties2;
+static PFN_vkCreateDescriptorSetLayout createSetLayout;
+static PFN_vkCreatePipelineLayout createPipelineLayout;
+static PFN_vkBeginCommandBuffer begin;
+static PFN_vkFreeCommandBuffers freeCommands;
 static PFN_vkEnumerateDeviceExtensionProperties deviceExtensions;
 static PFN_vkGetPhysicalDeviceFeatures2 features2;
 static PFN_vkCreateDevice createDevice;
@@ -110,26 +118,30 @@ static void learn(VkPhysicalDevice d) {
         list(d, nullptr, &n, nullptr);
         std::vector<VkExtensionProperties> all(n);
         list(d, nullptr, &n, all.data());
-        ownDivisor = true;
-        for (auto& e : all) if (!strcmp(e.extensionName, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME)) ownDivisor = false;
+        ownDivisor = ownPush = true;
+        for (auto& e : all) {
+            if (!strcmp(e.extensionName, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME)) ownDivisor = false;
+            if (!strcmp(e.extensionName, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) ownPush = false;
+        }
         VkPhysicalDeviceFeatures f;
         ((PFN_vkGetPhysicalDeviceFeatures)realInstance()(instance, "vkGetPhysicalDeviceFeatures"))(d, &f);
         ownMulti = !f.multiDrawIndirect;
-        if (ownDivisor || ownMulti) __android_log_print(ANDROID_LOG_INFO, "SlashGame", "Vulkan: we make up for%s%s", ownDivisor ? " vertex_attribute_divisor" : "", ownMulti ? " multiDrawIndirect" : "");
+        if (ownDivisor || ownMulti || ownPush) __android_log_print(ANDROID_LOG_INFO, "SlashGame", "Vulkan: we make up for%s%s%s", ownDivisor ? " vertex_attribute_divisor" : "", ownMulti ? " multiDrawIndirect" : "", ownPush ? " push_descriptor" : "");
     });
 }
 static VKAPI_ATTR VkResult VKAPI_CALL fullExtensions(VkPhysicalDevice d, const char* layer, uint32_t* n, VkExtensionProperties* out) {
     learn(d);
-    if (layer || !ownDivisor) return deviceExtensions(d, layer, n, out);
+    if (layer || !ownDivisor && !ownPush) return deviceExtensions(d, layer, n, out);
     uint32_t real = 0;
     VkResult r = deviceExtensions(d, nullptr, &real, nullptr);
     if (r != VK_SUCCESS) return r;
-    if (!out) { *n = real + 1; return r; }
+    if (!out) { *n = real + ownDivisor + ownPush; return r; }
     std::vector<VkExtensionProperties> all(real);
     r = deviceExtensions(d, nullptr, &real, all.data());
     if (r < 0) return r;
     all.resize(real);
-    all.push_back({VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_SPEC_VERSION});
+    if (ownPush) all.push_back({VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_SPEC_VERSION});
+    if (ownDivisor) all.push_back({VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_SPEC_VERSION});
     bool fits = *n >= all.size();
     if (fits) *n = (uint32_t)all.size();
     memcpy(out, all.data(), *n * sizeof *out);
@@ -148,7 +160,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL plainDevice(VkPhysicalDevice d, const VkDe
     VkDeviceCreateInfo copy = *info;
     std::vector<const char*> names;
     for (uint32_t i = 0; i < info->enabledExtensionCount; i++) {
-        if (!ownDivisor || strcmp(info->ppEnabledExtensionNames[i], VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME)) names.push_back(info->ppEnabledExtensionNames[i]);
+        const char* name = info->ppEnabledExtensionNames[i];
+        if (ownDivisor && !strcmp(name, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME) || ownPush && !strcmp(name, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) continue;
+        names.push_back(name);
     }
     copy.enabledExtensionCount = (uint32_t)names.size();
     copy.ppEnabledExtensionNames = names.data();
@@ -204,9 +218,115 @@ static VKAPI_ATTR void VKAPI_CALL eachIndexedIndirect(VkCommandBuffer c, VkBuffe
     for (uint32_t i = 0; i < n; i++) drawIndexedIndirect(c, b, at + (VkDeviceSize)i * stride, 1, stride);
 }
 
+// ---- push descriptors out of ordinary sets
+
+static std::mutex lock;
+static std::unordered_map<VkPipelineLayout, std::vector<VkDescriptorSetLayout>> setsOf;
+// Each list of commands has its own pools of sets. Vulkan lets a list be begun again only when the graphics chip is done
+// with it, so that is when its sets are free too: nothing has to wait.
+struct Pools { std::vector<VkDescriptorPool> all; size_t now = 0; };
+static std::unordered_map<VkCommandBuffer, Pools> poolsOf;
+static std::vector<VkDescriptorPool> spare;
+static VkDevice device;
+#define DEVICE(name) static auto name = (PFN_##name)deviceProc(device, #name)
+
+static VKAPI_ATTR void VKAPI_CALL pushProperties(VkPhysicalDevice d, VkPhysicalDeviceProperties2* out) {
+    learn(d);
+    properties2(d, out);
+    for (auto* s = (VkBaseOutStructure*)out->pNext; ownPush && s; s = s->pNext) {
+        if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR) ((VkPhysicalDevicePushDescriptorPropertiesKHR*)s)->maxPushDescriptors = 32;
+    }
+}
+static VKAPI_ATTR VkResult VKAPI_CALL plainSetLayout(VkDevice d, const VkDescriptorSetLayoutCreateInfo* info, const VkAllocationCallbacks* a, VkDescriptorSetLayout* out) {
+    VkDescriptorSetLayoutCreateInfo copy = *info;
+    copy.flags &= ~VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
+    return createSetLayout(d, &copy, a, out);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL notedPipelineLayout(VkDevice d, const VkPipelineLayoutCreateInfo* info, const VkAllocationCallbacks* a, VkPipelineLayout* out) {
+    VkResult r = createPipelineLayout(d, info, a, out);
+    std::lock_guard<std::mutex> g(lock);
+    if (r == VK_SUCCESS) setsOf[*out].assign(info->pSetLayouts, info->pSetLayouts + info->setLayoutCount);
+    return r;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL freshBegin(VkCommandBuffer c, const VkCommandBufferBeginInfo* info) {
+    DEVICE(vkResetDescriptorPool);
+    {
+        std::lock_guard<std::mutex> g(lock);
+        auto found = poolsOf.find(c);
+        if (found != poolsOf.end()) {
+            for (auto p : found->second.all) vkResetDescriptorPool(device, p, 0);
+            found->second.now = 0;
+        }
+    }
+    return begin(c, info);
+}
+static VKAPI_ATTR void VKAPI_CALL freedCommands(VkDevice d, VkCommandPool pool, uint32_t n, const VkCommandBuffer* list) {
+    DEVICE(vkResetDescriptorPool);
+    {
+        std::lock_guard<std::mutex> g(lock);
+        for (uint32_t i = 0; i < n; i++) {
+            auto found = poolsOf.find(list[i]);
+            if (found == poolsOf.end()) continue;
+            for (auto p : found->second.all) {
+                vkResetDescriptorPool(device, p, 0);
+                spare.push_back(p);
+            }
+            poolsOf.erase(found);
+        }
+    }
+    freeCommands(d, pool, n, list);
+}
+// shortcut: every push must name all the draw reads, as the game's do; keep the last writes per list if a mod pushes only what changed
+static VKAPI_ATTR void VKAPI_CALL pushAsSet(VkCommandBuffer c, VkPipelineBindPoint point, VkPipelineLayout layout, uint32_t index, uint32_t n, const VkWriteDescriptorSet* writes) {
+    DEVICE(vkCreateDescriptorPool);
+    DEVICE(vkAllocateDescriptorSets);
+    DEVICE(vkUpdateDescriptorSets);
+    DEVICE(vkCmdBindDescriptorSets);
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        auto& pools = poolsOf[c];
+        VkDescriptorSetAllocateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, VK_NULL_HANDLE, 1, &setsOf[layout][index]};
+        for (;; pools.now++) {
+            bool made = pools.now == pools.all.size();
+            if (made) {
+                VkDescriptorPool p = VK_NULL_HANDLE;
+                if (!spare.empty()) {
+                    p = spare.back();
+                    spare.pop_back();
+                } else {
+                    std::vector<VkDescriptorPoolSize> sizes;
+                    for (int t = VK_DESCRIPTOR_TYPE_SAMPLER; t <= VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; t++) sizes.push_back({(VkDescriptorType)t, 1024});
+                    VkDescriptorPoolCreateInfo make{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 256, (uint32_t)sizes.size(), sizes.data()};
+                    if (vkCreateDescriptorPool(device, &make, nullptr, &p) != VK_SUCCESS) return;
+                }
+                pools.all.push_back(p);
+            }
+            info.descriptorPool = pools.all[pools.now];
+            if (vkAllocateDescriptorSets(device, &info, &set) == VK_SUCCESS) break;
+            if (made) {
+                __android_log_print(ANDROID_LOG_ERROR, "SlashGame", "Vulkan: no room for what a draw reads");
+                return;
+            }
+        }
+    }
+    std::vector<VkWriteDescriptorSet> copy(writes, writes + n);
+    for (auto& w : copy) w.dstSet = set;
+    vkUpdateDescriptorSets(device, n, copy.data(), 0, nullptr);
+    vkCmdBindDescriptorSets(c, point, layout, index, 1, &set, 0, nullptr);
+}
+
 #define SWAP(call, keep, ours) if (real && !strcmp(name, call)) { keep = (decltype(keep))real; return (PFN_vkVoidFunction)ours; }
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ourDeviceProc(VkDevice d, const char* name) {
     auto real = deviceProc(d, name);
+    if (ownPush) {
+        device = d;
+        if (!strcmp(name, "vkCmdPushDescriptorSetKHR")) return (PFN_vkVoidFunction)pushAsSet;
+        SWAP("vkCreateDescriptorSetLayout", createSetLayout, plainSetLayout)
+        SWAP("vkCreatePipelineLayout", createPipelineLayout, notedPipelineLayout)
+        SWAP("vkBeginCommandBuffer", begin, freshBegin)
+        SWAP("vkFreeCommandBuffers", freeCommands, freedCommands)
+    }
     SWAP("vkCreateSwapchainKHR", createSwapchain, nowCreateSwapchain)
     SWAP("vkQueuePresentKHR", present, finePresent)
     SWAP("vkAcquireNextImageKHR", acquire, fineAcquire)
@@ -222,6 +342,8 @@ extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction 
     SWAP("vkEnumerateDeviceExtensionProperties", deviceExtensions, fullExtensions)
     SWAP("vkGetPhysicalDeviceFeatures2", features2, fullFeatures)
     SWAP("vkGetPhysicalDeviceFeatures2KHR", features2, fullFeatures)
+    SWAP("vkGetPhysicalDeviceProperties2", properties2, pushProperties)
+    SWAP("vkGetPhysicalDeviceProperties2KHR", properties2, pushProperties)
     SWAP("vkCreateDevice", createDevice, plainDevice)
     SWAP("vkGetPhysicalDeviceSurfaceSupportKHR", support, nowSupport)
     SWAP("vkGetPhysicalDeviceSurfaceFormatsKHR", formats, nowFormats)

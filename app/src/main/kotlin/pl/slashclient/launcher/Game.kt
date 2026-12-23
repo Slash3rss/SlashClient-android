@@ -51,6 +51,9 @@ class Settings(private val context: Context) {
         get() = prefs.getString("buttons", null)
         set(v) = prefs.edit().putString("buttons", v).apply()
     /** Notifications about messages and invitations from friends. */
+    var friendNotes: Boolean
+        get() = prefs.getBoolean("friendNotes", true)
+        set(v) = prefs.edit().putBoolean("friendNotes", v).apply()
     var chatNotes: Boolean
         get() = prefs.getBoolean("chatNotes", true)
         set(v) = prefs.edit().putBoolean("chatNotes", v).apply()
@@ -91,13 +94,13 @@ object Options {
 
 object Game {
     /** Vulkan parts Minecraft needs and this phone lacks, separated by spaces; empty when it has all. */
-    fun lacks(version: String): String {
+    fun lacks(): String {
         System.loadLibrary("slashgame")
-        return missingVulkan(version == "26.3")
+        return missingVulkan()
     }
 
     @JvmStatic
-    private external fun missingVulkan(old: Boolean): String
+    private external fun missingVulkan(): String
 
     /** In the game's process: its focused text field as top * 65536 + height, or -1 without one. */
     @JvmStatic

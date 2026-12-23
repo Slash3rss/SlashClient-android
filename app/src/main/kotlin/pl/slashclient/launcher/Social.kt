@@ -39,12 +39,19 @@ class Me(j: JSONObject) : Person(j) {
     val minecraft = j.optJSONArray("minecraft")?.objects().orEmpty().map { it.getString("uuid") to it.optString("name") }
     /** When the nick can be changed again (0: now); null when players cannot change it here. */
     val nickAt = if (j.isNull("handleChangeAt")) null else j.optLong("handleChangeAt")
+    /** The ranks held, the badge picked ("": the most important, "none") and the one shown. */
+    val ranks = j.optJSONArray("ranks").rows().mapNotNull(Rank::of)
+    val badgeChoice = j.text("badgeChoice")
+    val rank = Rank.of(j.optJSONObject("badgeRank"))
+    /** The badge of each Minecraft account; null on a server without that. */
+    val badges: JSONObject? = j.optJSONObject("characterBadges")
 }
 
 class Friend(j: JSONObject, val presence: JSONObject, val unread: Int, val lastAt: Long) : Person(j) {
     private val source = j
     val muted = j.optBoolean("muted")
-    val clan: String = j.optString("clan")
+    val clan: String = j.text("clan")
+    val rank = Rank.of(j.optJSONObject("badgeRank"))
     /** What they broadcast now, null when they do not. */
     val stream = Stream.of(j.optJSONObject("stream"))
     val offline get() = presence.optString("status") == "offline"
@@ -159,6 +166,9 @@ class Ping(val chat: String, val group: Boolean, val title: String, val text: St
 class Social(val server: String, private val device: String, private val client: String, read: () -> String?, private val write: (String) -> Unit) {
     val state = MutableStateFlow(SocialState())
     var onNews: (Ping) -> Unit = {}
+    /** A friend came online or started a game. */
+    var onFriend: (Ping) -> Unit = {}
+    private val watch = PlayingWatch()
     /** A conversation was read, here or on another device. */
     var onRead: (String) -> Unit = {}
     /** Live events for the game, with messages open; a "state" when who is signed in or the connection changed (Bridge). */
@@ -426,7 +436,17 @@ class Social(val server: String, private val device: String, private val client:
                 // each on its own, so one that fails does not take the rest with it
                 for (job in listOf(::loadFriends, ::loadGroups, ::loadFeatures, ::publishKey, keys::refresh, { state.value.chat?.let(::load) }, ::loadNotices, clans::load, communities::load, parties::load)) background { job() }
             }
-            "presence" -> friend(e.getString("id")) { it.with(presence = e.getJSONObject("presence")) }
+            "presence" -> {
+                val id = e.getString("id")
+                val p = e.getJSONObject("presence")
+                friend(id) { it.with(presence = p) }
+                val news = watch.update(id, p)
+                val f = state.value.friends.find { it.id == id }
+                if (news != null && f != null && !f.muted) {
+                    val server = p.optJSONObject("activity")?.takeIf { it.optString("kind") == "server" }?.text("server").orEmpty()
+                    onFriend(Ping(id, false, f.name, if (news == "online") t("jest teraz online", "is online now") else if (server.isEmpty()) t("zaczyna grać w Minecraft", "starts playing Minecraft") else t("gra na $server", "plays on $server")))
+                }
+            }
             "message", "message-edit", "message-delete" -> if (message != null) onMessage(e, message, false, type == "message")
             "group-message", "group-message-edit", "group-message-delete" -> if (message != null) onMessage(e, message, true, type == "group-message")
             "read" -> {
@@ -514,7 +534,24 @@ class Social(val server: String, private val device: String, private val client:
         }
     }
 
-    fun loadFriends() = friends(call("GET", "/v1/friends"))
+    /** Read without opening it. */
+    fun read(id: String, group: Boolean) = markRead(Chat(id, group))
+    /** An invitation to a server, as a message in the chat. */
+    fun inviteToPlay(id: String, server: String) {
+        val m = open(call("POST", "/v1/invites/$id", JSONObject().put("server", server)).getJSONObject("message"), false)
+        chat(id) { put(it, listOf(m)) }
+    }
+    /** Only the picture: the message stays and says it is gone. */
+    fun deletePicture(c: Chat, m: Message) { call("DELETE", "${path(c)}/${m.id}/image") }
+    /** `character`: one Minecraft account's own badge in the game. The answer has only what changed. */
+    fun setBadge(rank: String, character: String?) {
+        val new = call("POST", "/v1/me/badge", JSONObject().put("rank", rank).apply { if (character != null) put("character", character) })
+        val all = JSONObject(state.value.me?.raw?.toString() ?: return)
+        for (k in new.keys()) all.put(k, new.get(k))
+        me(all)
+    }
+
+    fun loadFriends() = friends(call("GET", "/v1/friends")).also { state.value.friends.forEach { watch.know(it.id, it.presence) } }
     /** Whether they are friends at once, because the other side had asked before. */
     fun invite(nick: String): Boolean = call("POST", "/v1/friends/requests", JSONObject().put("handle", nick)).also(::friends).optString("status") == "friends"
     fun accept(p: Person) = friends(call("POST", "/v1/friends/requests/${p.id}/accept"))

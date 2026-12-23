@@ -311,7 +311,7 @@ class MainActivity : ComponentActivity() {
     internal fun askDownload() {
         lifecycleScope.launch {
             val (left, lacks) = withContext(Dispatchers.IO) {
-                Install.missing(this@MainActivity, profile).sumOf { it.size } to Game.lacks(profile.version)
+                Install.missing(this@MainActivity, profile).sumOf { it.size } to Game.lacks()
             }
             val start = {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -592,11 +592,15 @@ class MainActivity : ComponentActivity() {
     internal fun PlayBar(state: Install.State, wide: Boolean) {
         val profiles = remember(chosen) { Profiles.visible(this@MainActivity) }
         val fields = @Composable { m: Modifier ->
-            Pick(t("Profil", "Profile"), profile.name, m, profiles.map { p -> p.name to { choose(p) } } + (t("Nowy profil…", "New profile…") to { screen = Screen.PROFILES }))
+            Pick(
+                t("Profil", "Profile"), profile.name, m, profiles.map { p -> p.name to { choose(p) } } + (t("Nowy profil…", "New profile…") to { screen = Screen.PROFILES }),
+                { i -> (if (i == null) profile else profiles.getOrNull(i))?.let { ProfileIcon(it, Modifier.size(24.dp)) } },
+            )
             Pick(
                 t("Konto", "Account"), account?.name ?: t("Brak konta", "No account"), m,
                 accounts.map { a -> a.name to { chooseAccount(a) } } + (t("Dodaj konto…", "Add an account…") to { signIn() }) +
                     if (accounts.isEmpty()) emptyList() else listOf(t("Konta Microsoft…", "Microsoft accounts…") to { screen = Screen.ACCOUNTS }),
+                { i -> if (i == null) PlayerHead(account, Modifier.size(24.dp)) else accounts.getOrNull(i)?.let { PlayerHead(it, Modifier.size(24.dp)) } },
             )
         }
         val play = @Composable { m: Modifier ->
@@ -615,9 +619,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** A field that opens a short list, like the ones for the profile and the account on a PC. */
+    /** A field that opens a short list, like the ones for the profile and the account on a PC. `sign` draws a picture before the value (null) and before each option (its number). */
     @Composable
-    internal fun Pick(label: String, value: String, modifier: Modifier, options: List<Pair<String, () -> Unit>>) {
+    internal fun Pick(label: String, value: String, modifier: Modifier, options: List<Pair<String, () -> Unit>>, sign: (@Composable (Int?) -> Unit)? = null) {
         var open by remember { mutableStateOf(false) }
         Column(modifier, Arrangement.spacedBy(6.dp)) {
             Text(label, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -626,11 +630,12 @@ class MainActivity : ComponentActivity() {
                     Modifier.fillMaxWidth().glass(10.dp, Well).clickable(role = Role.DropdownList) { open = true }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
                 ) {
+                    sign?.invoke(null)
                     Text(value, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icon.DOWN, Faint, 11.sp)
                 }
                 DropdownMenu(open, { open = false }, containerColor = Panel, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, GlassEdge)) {
-                    for ((name, pick) in options) DropdownMenuItem({ Text(name, color = if (name == value) look.light else Ink) }, { open = false; pick() })
+                    options.forEachIndexed { i, (name, pick) -> DropdownMenuItem({ Text(name, color = if (name == value) look.light else Ink) }, { open = false; pick() }, leadingIcon = sign?.let { { it(i) } }) }
                 }
             }
         }

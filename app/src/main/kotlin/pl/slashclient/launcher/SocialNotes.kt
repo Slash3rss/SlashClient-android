@@ -16,6 +16,7 @@ class SocialNotes(private val app: Context, social: Social) {
     init {
         notes.createNotificationChannel(NotificationChannel("chat", t("Wiadomości i zaproszenia", "Messages and invitations"), NotificationManager.IMPORTANCE_HIGH))
         social.onNews = { if (Settings(app).chatNotes && social.state.value.status != "busy" && !social.quiet()) show(it) }
+        social.onFriend = { if (Settings(app).friendNotes && social.state.value.status != "busy" && !social.quiet()) show(it, "play:" + it.chat) }
         social.onRead = { notes.cancel(it, 1) }
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             private var last: Network? = null
@@ -27,10 +28,10 @@ class SocialNotes(private val app: Context, social: Social) {
         })
     }
 
-    private fun show(n: Ping) {
+    private fun show(n: Ping, tag: String = n.chat) {
         val open = if (n.chat == GAME) Intent(app, GameActivity::class.java) else Intent(app, MainActivity::class.java).putExtra("chat", n.chat).putExtra("group", n.group)
         notes.notify(
-            n.chat, 1,
+            tag, 1,
             // on a locked phone Android hides the text, unless the player lets it show
             Notification.Builder(app, "chat").setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(n.title).setContentText(n.text)
                 .setStyle(Notification.BigTextStyle().bigText(n.text)).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true)

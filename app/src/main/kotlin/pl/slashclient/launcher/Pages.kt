@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -110,6 +111,25 @@ internal fun ProfileIcon(p: Profile, modifier: Modifier) {
     val own = remember(p.icon, file.path, file.lastModified()) { if (p.icon == "custom") BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null }
     if (own != null) Image(own, null, modifier.clip(RoundedCornerShape(10.dp)))
     else Image(painterResource(blocks.firstOrNull { "block:${it.first}" == p.icon }?.second ?: R.drawable.grass), null, modifier)
+}
+
+/** The player's head from their skin; a plain sign of a player until it is here. */
+@Composable
+internal fun MainActivity.PlayerHead(a: Account?, modifier: Modifier) {
+    val changed by Skins.changed.collectAsState()
+    val head by produceState<ImageBitmap?>(null, a?.uuid, changed) {
+        value = null
+        if (a != null) withContext(Dispatchers.IO) {
+            try {
+                value = Skins.savedHead(this@PlayerHead, a)?.asImageBitmap()
+                Skins.head(this@PlayerHead, a)?.let { value = it.asImageBitmap() }
+            } catch (e: Exception) {
+                // no network, or Mojang asks to wait: the one seen last stays
+                android.util.Log.i("SlashClient", "head: $e")
+            }
+        }
+    }
+    head?.let { Image(it, null, modifier.clip(RoundedCornerShape(4.dp)), filterQuality = FilterQuality.None) } ?: Box(modifier, Alignment.Center) { Icon(Icon.USER, Faint, 15.sp) }
 }
 
 /** Round labels in a row that can be moved sideways, one of them lit. */
