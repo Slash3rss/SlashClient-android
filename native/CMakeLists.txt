@@ -63,6 +63,6 @@ target_include_directories(lwjgl_vma PRIVATE ${LW}/vma/src/main/c ${LW}/vulkan/s
 add_library(slashgame SHARED game.cpp)
 
 add_library(slashvulkan SHARED vulkan.cpp)
-target_link_libraries(slashvulkan dl)
+target_link_libraries(slashvulkan dl log)
 target_include_directories(slashgame PRIVATE jdk)
 target_link_libraries(slashgame log dl)

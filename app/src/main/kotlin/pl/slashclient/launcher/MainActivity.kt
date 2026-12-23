@@ -211,6 +211,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         dress()
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                if (!Game.running(this@MainActivity) && Updates.check(this@MainActivity, false) && Settings(this@MainActivity).updates && !Updates.metered(this@MainActivity)) Updates.download(this@MainActivity)
+            } catch (e: java.io.IOException) {
+                android.util.Log.i("SlashClient", "update check: $e") // asks again the next time
+            }
+        }
         playIfWaiting()
         // Android writes down how the game ended a moment after this screen is back
         lifecycleScope.launch {
@@ -304,7 +311,7 @@ class MainActivity : ComponentActivity() {
     internal fun askDownload() {
         lifecycleScope.launch {
             val (left, lacks) = withContext(Dispatchers.IO) {
-                Install.missing(this@MainActivity, profile).sumOf { it.size } to Game.lacks()
+                Install.missing(this@MainActivity, profile).sumOf { it.size } to Game.lacks(profile.version)
             }
             val start = {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -572,6 +579,7 @@ class MainActivity : ComponentActivity() {
                         Text(status, color = if (s is Install.State.Failed) Bad else Muted)
                     }
                 }
+                UpdateItem()
                 ComeBack()
                 if (!wide) Tabs(2)
             }
@@ -720,6 +728,7 @@ class MainActivity : ComponentActivity() {
         Item(Icon.USER, t("Konta Microsoft", "Microsoft accounts"), accounts.joinToString { it.name }.ifEmpty { t("Brak konta", "No account") }) { screen = Screen.ACCOUNTS }
         Item(Icon.CONSOLE, t("Konsola", "Console"), t("Log ostatniej gry: szukaj w nim albo go udostępnij", "The last game's log: search it or share it")) { screen = Screen.CONSOLE }
         BugsItem()
+        UpdateSettings(s)
         Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }
         Card {
             var notes by remember { mutableStateOf(s.chatNotes) }

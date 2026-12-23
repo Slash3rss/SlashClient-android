@@ -23,6 +23,10 @@ class Settings(private val context: Context) {
     var seasonal: Boolean
         get() = prefs.getBoolean("seasonal", true)
         set(v) = prefs.edit().putBoolean("seasonal", v).apply()
+    /** Whether a newer launcher downloads on its own. */
+    var updates: Boolean
+        get() = prefs.getBoolean("updates", true)
+        set(v) = prefs.edit().putBoolean("updates", v).apply()
     /** How big everything in the launcher is, in percent of what Android would draw. */
     var scale: Int
         get() = prefs.getInt("scale", 88)
@@ -87,13 +91,13 @@ object Options {
 
 object Game {
     /** Vulkan parts Minecraft needs and this phone lacks, separated by spaces; empty when it has all. */
-    fun lacks(): String {
+    fun lacks(version: String): String {
         System.loadLibrary("slashgame")
-        return missingVulkan()
+        return missingVulkan(version == "26.3")
     }
 
     @JvmStatic
-    private external fun missingVulkan(): String
+    private external fun missingVulkan(old: Boolean): String
 
     /** In the game's process: its focused text field as top * 65536 + height, or -1 without one. */
     @JvmStatic

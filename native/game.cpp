@@ -87,7 +87,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
 }
 
 // What the game's Vulkan renderer asks for and this phone does not have.
-extern "C" JNIEXPORT jstring JNICALL Java_pl_slashclient_launcher_Game_missingVulkan(JNIEnv* env, jclass) {
+extern "C" JNIEXPORT jstring JNICALL Java_pl_slashclient_launcher_Game_missingVulkan(JNIEnv* env, jclass, jboolean old) {
     std::string missing;
     void* lib = dlopen("libvulkan.so", RTLD_NOW);
     auto get = lib ? (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr") : nullptr;
@@ -110,8 +110,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_pl_slashclient_launcher_Game_missingVu
         list(device, nullptr, &count, nullptr);
         std::vector<VkExtensionProperties> all(count);
         list(device, nullptr, &count, all.data());
-        for (const char* want : {"VK_KHR_swapchain", "VK_KHR_dynamic_rendering", "VK_KHR_push_descriptor", "VK_KHR_synchronization2", "VK_EXT_vertex_attribute_divisor"}) {
-            bool has = false;
+        for (const char* want : {"VK_KHR_swapchain", "VK_KHR_synchronization2", "VK_KHR_dynamic_rendering", "VK_KHR_push_descriptor"}) {
+            bool has = !old && !strcmp(want, "VK_KHR_push_descriptor");  // needed up to 26.3 only
             for (auto& e : all) has |= !strcmp(e.extensionName, want);
             if (!has) missing += std::string(want) + " ";
         }
