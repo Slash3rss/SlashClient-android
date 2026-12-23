@@ -60,14 +60,10 @@ internal fun <T> MainActivity.PopularCard(list: List<T>, row: @Composable (T) ->
 private const val FEW = 3
 
 @Composable
-internal fun MainActivity.PopularServers(open: (String) -> Unit) = PopularCard(popular(Popular::servers)) { p ->
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(p.key) }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(p.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(t("Grają: ", "Playing: ") + p.who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icon.SERVERS, Muted)
-    }
+internal fun MainActivity.PopularServers(known: List<Server>, round: Int, open: (String) -> Unit) = PopularCard(popular(Popular::servers)) { p ->
+    // the same card as on the list below, with who plays there; of a server we do not list only its name and what it answers itself
+    val s = known.firstOrNull { Servers.key(it.ip) == p.key } ?: remember(p.key) { Server(JSONObject().put("ip", p.key).put("name", p.name).put("online", true)) }
+    ServerRow(s, round, t("Grają: ", "Playing: ") + p.who) { open(p.key) }
 }
 
 // ---- every picture of a conversation in one place (the Multimedia panel on a PC)

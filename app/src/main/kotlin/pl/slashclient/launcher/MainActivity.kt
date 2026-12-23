@@ -59,6 +59,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -97,6 +107,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, NEWS, WIKI, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD, COMMUNITIES, COMMUNITY, CLAN, BUGS, BENCHMARK }
@@ -112,6 +123,7 @@ class MainActivity : ComponentActivity() {
     internal var ready by mutableStateOf(false)
     /** What is saved on the phone was read; before that, "sign in" could show to a player who is signed in. */
     internal var loaded by mutableStateOf(false)
+    private companion object { var started by mutableStateOf(false) }
     internal var starting by mutableStateOf(false)
     internal var ask by mutableStateOf<Pair<String, () -> Unit>?>(null)
     internal var chosen by mutableStateOf<Profile?>(null)
@@ -401,6 +413,26 @@ class MainActivity : ComponentActivity() {
         }
         BackHandler(screen != Screen.HOME) { back() }
         Dialogs()
+        Splash()
+    }
+
+    /** As on a PC: the logo and "Loading…" until the profiles and accounts are read. Android's own start screen can only show a picture. */
+    @Composable
+    private fun Splash() {
+        // at least a moment, so it does not blink, and never for good, whatever goes wrong; not again when the screen is only made anew
+        LaunchedEffect(Unit) { if (!started) { delay(700); withTimeoutOrNull(5000) { snapshotFlow { loaded }.first { it } }; started = true } }
+        AnimatedVisibility(!started, enter = EnterTransition.None, exit = if (calm) ExitTransition.None else fadeOut(tween(350))) {
+            // takes the touches, so nothing under it is pressed
+            Box(Modifier.fillMaxSize().background(Back).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) {
+                Sky(look)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Brand(112.dp, 30.sp)
+                    val bar = Modifier.width(180.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                    if (calm) LinearProgressIndicator({ .4f }, bar, look.accent, Well, drawStopIndicator = {}) else LinearProgressIndicator(bar, look.accent, Well)
+                    Text(t("Ładowanie…", "Loading…"), color = Muted, fontSize = 13.sp)
+                }
+            }
+        }
     }
 
     internal fun back() {

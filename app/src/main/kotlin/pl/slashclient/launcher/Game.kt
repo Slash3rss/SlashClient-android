@@ -161,13 +161,20 @@ object Game {
     @JvmStatic
     external fun textField(): Int
 
-    /** Before the mod's first start: its keyboard and clicks modules make no sense on a phone and sit under our buttons. */
+    /**
+     * Before the mod's first start, a HUD for a phone: no keyboard and clicks modules, which make no sense here, and nothing
+     * on the right, where our buttons are. What is left stands in the top left corner; the rest waits in the mod's menu.
+     */
     fun firstHud(dir: File) {
         val file = File(dir, "config/slashclient-hud.json")
         if (file.length() > 0) return // empty: the phone went off before it was on the disk
         file.parentFile!!.mkdirs()
-        fun off(ay: Double, dy: Int) = JSONObject().put("enabled", false).put("ax", 0.0).put("ay", ay).put("dx", 2).put("dy", dy).put("scale", 1.0)
-        file.writeText(JSONObject().put("modules", JSONObject().put("keystrokes", off(.5, 20)).put("cps", off(.0, 32))).toString())
+        fun at(on: Boolean, ax: Double, ay: Double, dx: Int, dy: Int) = JSONObject().put("enabled", on).put("ax", ax).put("ay", ay).put("dx", dx).put("dy", dy).put("scale", 1.0)
+        // the ping shows only on servers, so it is last: without it there is no gap
+        file.writeText(JSONObject().put("modules", JSONObject()
+            .put("fps", at(true, .0, .0, 2, 2)).put("coords", at(true, .0, .0, 2, 17)).put("ping", at(true, .0, .0, 2, 44)).put("effects", at(true, .25, .0, 0, 2))
+            .put("armor", at(false, 1.0, .5, -2, 20)).put("items", at(false, 1.0, 1.0, -2, -2))
+            .put("keystrokes", at(false, .0, .5, 2, 20)).put("cps", at(false, .0, .0, 2, 74))).toString())
     }
 
     /**

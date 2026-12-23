@@ -147,24 +147,29 @@ internal fun MainActivity.ServersPage() {
             }
         }
         item {
-            if (query.isBlank()) PopularServers { at -> list.orEmpty().firstOrNull { Servers.key(it.ip) == at }?.let { open = it } ?: run { unknown = at } }
+            if (query.isBlank()) PopularServers(list.orEmpty(), round) { at -> list.orEmpty().firstOrNull { Servers.key(it.ip) == at }?.let { open = it } ?: run { unknown = at } }
             Ask(unknown?.let { at -> Sure(t("Zagrać na $at?", "Play on $at?"), t("Tego serwera nie ma na naszej liście, ale grają na nim znajomi. Gra uruchomi się z wybranym profilem.", "This server is not on our list, but friends play on it. The game starts with the chosen profile."), t("Dołącz", "Join")) { join(at) } }) { unknown = null }
         }
-        items(shown, { it.id }) { s ->
-            val live = live(s.ip, round)
-            Row(
-                Modifier.fillMaxWidth().glass(edge = if (s.promoted) Gold.copy(alpha = .35f) else GlassEdge).clickable(role = Role.Button) { open = s }.padding(14.dp),
-                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-            ) {
-                ServerIcon(s, live, 48)
-                Column(Modifier.weight(1f)) {
-                    Text(s.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(s.ip, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Motd(s, live)
-                }
-                Column(horizontalAlignment = Alignment.End) { Players(s, live) }
-            }
+        items(shown, { it.id }) { s -> ServerRow(s, round) { open = s } }
+    }
+}
+
+/** A server on the list; `who` of the friends plays there. */
+@Composable
+internal fun MainActivity.ServerRow(s: Server, round: Int, who: String = "", open: () -> Unit) {
+    val live = live(s.ip, round)
+    Row(
+        Modifier.fillMaxWidth().glass(edge = if (s.promoted) Gold.copy(alpha = .35f) else GlassEdge).clickable(role = Role.Button, onClick = open).padding(14.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        ServerIcon(s, live, 48)
+        Column(Modifier.weight(1f)) {
+            Text(s.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.ip, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Motd(s, live)
+            if (who.isNotEmpty()) Text(who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Column(horizontalAlignment = Alignment.End) { Players(s, live) }
     }
 }
 
