@@ -66,8 +66,12 @@ object Benchmark {
     /** Its land is made in the first run and stays for the next ones. */
     fun fresh(profile: Profile) = listOf("region", "dimensions/minecraft/overworld/region").none { File(world(profile), it).exists() }
 
-    /** The same land twice: 26.1 keeps worlds in other files, and a game never opens one from a newer version. */
-    fun template(version: String) = if (Install.versionOrder.compare(version, "26.1") < 0) "benchmark-old.zip" else "benchmark.zip"
+    /** The same land for each: 26.1 keeps worlds in other files, no game opens one from a newer version, and since 26.2 it first asks about a copy of one from before. */
+    fun template(version: String) = when {
+        Install.versionOrder.compare(version, "26.1") < 0 -> "benchmark-old.zip"
+        Install.versionOrder.compare(version, "26.2") < 0 -> "benchmark-26.1.zip"
+        else -> "benchmark.zip"
+    }
 
     fun prepare(context: Context, profile: Profile) {
         makeWay(profile)

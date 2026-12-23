@@ -46,7 +46,7 @@ class VersionsTest {
 
     @Test
     fun benchmarkWorldFitsTheGame() {
-        assertEquals(listOf("benchmark-old.zip", "benchmark-old.zip", "benchmark.zip", "benchmark.zip"), listOf("1.20.1", "1.21.11", "26.1.2", "26.4.1").map(Benchmark::template))
+        assertEquals(listOf("benchmark-old.zip", "benchmark-old.zip", "benchmark-26.1.zip", "benchmark.zip", "benchmark.zip"), listOf("1.20.1", "1.21.11", "26.1.2", "26.2", "26.4.1").map(Benchmark::template))
     }
 
     @Test
