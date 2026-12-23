@@ -68,7 +68,7 @@ class GameActivity : SDLActivity() {
         val scale = settings.resolution / 100f
         val w = (max(screen.x, screen.y) * scale).roundToInt()
         val h = (min(screen.x, screen.y) * scale).roundToInt()
-        Options.beforeStart(settings.optionsFile(), Locale.getDefault().language == "pl")
+        Options.beforeStart(settings.optionsFile(), Locale.getDefault().language == "pl", Profiles.current(this).version)
         val quick = intent.getStringArrayExtra("quick").orEmpty().toList()
         val byMod = quick.lastOrNull() == Benchmark.BY_MOD
         val benchmark = byMod || quick.lastOrNull() == Benchmark.WORLD

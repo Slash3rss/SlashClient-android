@@ -2,6 +2,7 @@ package pl.slashclient.launcher
 
 import android.content.Context
 import java.io.File
+import java.nio.file.Files
 
 /** What takes space on the phone, and what of it can go because the launcher would simply download it again. */
 object Storage {
@@ -9,7 +10,7 @@ object Storage {
         val free = unused.sumOf { it.length() }
     }
 
-    fun size(f: File) = f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    fun size(f: File) = f.walkTopDown().filter { it.isFile && !Files.isSymbolicLink(it.toPath()) }.sumOf { it.length() }
 
     fun full(need: Long, files: File) =
         Problem(t("Za mało miejsca: potrzeba ${need shr 20} MB, a wolne jest ${files.usableSpace shr 20} MB.", "Not enough space: ${need shr 20} MB needed, ${files.usableSpace shr 20} MB free."))

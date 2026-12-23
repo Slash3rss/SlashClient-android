@@ -115,7 +115,7 @@ object Profiles {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val path = prefs.getString("profile", null) ?: prefs.getString("version", null)?.let { Install.versionDir(context.filesDir, it).relativeTo(context.filesDir).path }
         return list.firstOrNull { it.key(context.filesDir) == path } ?: list.firstOrNull()
-            ?: Install.versions(context).first().let { create(context.filesDir, "", it) }
+            ?: Install.own(context).first().let { create(context.filesDir, "", it) }
     }
 
     fun choose(context: Context, p: Profile) =

@@ -23,10 +23,10 @@ class LauncherTest {
     @Test
     fun optionsKeepWhatThePlayerChanged() {
         val f = File(dir, "options.txt")
-        Options.beforeStart(f, true)
+        Options.beforeStart(f, true, "26.3")
         assertEquals("pl_pl", Options.read(f)["lang"])
         f.writeText("lang:en_us\nmaxFps:120\nstartedCleanly:false\nkey_key.jump:key.keyboard.space\npreferredGraphicsBackend:\"opengl\"\n")
-        Options.beforeStart(f, true)
+        Options.beforeStart(f, true, "26.3")
         val o = Options.read(f)
         assertEquals("en_us", o["lang"])
         assertEquals("120", o["maxFps"])
@@ -39,9 +39,14 @@ class LauncherTest {
     fun limitSetBeforeTheFirstGameLeavesTheOtherDefaults() {
         val f = File(dir, "options.txt")
         Options.change(f, mapOf("maxFps" to "30"))
-        Options.beforeStart(f, false)
+        Options.beforeStart(f, false, "26.3")
         assertEquals("30", Options.read(f)["maxFps"])
         assertEquals("en_us", Options.read(f)["lang"])
+        // the oldest games stop at a language they do not know
+        Options.beforeStart(f, false, "1.8.9")
+        assertEquals("en_US", Options.read(f)["lang"])
+        Options.beforeStart(f, true, "1.8.9")
+        assertEquals("en_US", Options.read(f)["lang"])
     }
 
     @Test

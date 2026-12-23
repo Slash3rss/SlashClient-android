@@ -93,7 +93,7 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
         Heading(Icon.CLOUD, t("Na koncie: ${list.size} z ${limits.optInt("maxProfiles")}", "On the account: ${list.size} of ${limits.optInt("maxProfiles")}"))
         Note(t("Zajęte: ${mb(limits.optLong("used"))} z ${mb(limits.optLong("quotaBytes"))}. Pobranie zawsze tworzy nowy profil, a Twoje zostają bez zmian.", "Used: ${mb(limits.optLong("used"))} of ${mb(limits.optLong("quotaBytes"))}. A download always makes a new profile, and yours stay as they are."))
         for (c in list) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val fits = c.optString("gameVersion") in versions && c.optString("loader") == "fabric"
+            val fits = c.optString("gameVersion") in versions && (c.optString("loader") == "fabric" || c.optString("loader") == "vanilla" && Mojang.modless(c.optString("gameVersion")))
             Column(Modifier.weight(1f)) {
                 Text(c.optString("name"), fontWeight = FontWeight.Bold)
                 Note(listOf("Minecraft ${c.optString("gameVersion")} ${loader(c)}", mb(c.optLong("size")), c.optString("device"), ago(c.optLong("updatedAt"))).filter { it.isNotBlank() }.joinToString(" · "))

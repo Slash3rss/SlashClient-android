@@ -173,10 +173,11 @@ private fun MainActivity.saveIcon(p: Profile, uri: Uri) {
 @Composable
 internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     var round by remember { mutableIntStateOf(0) }
-    val versions = remember { Install.versions(this@ProfilesPage) }
+    // the list from the last time at once, and what Mojang added since when it comes
+    val versions by produceState(remember { Install.versions(this@ProfilesPage) }) { value = withContext(Dispatchers.IO) { Mojang.refresh(filesDir); Install.versions(this@ProfilesPage) } }
     val all = remember(round, chosen) { Profiles.all(filesDir, versions) }
     var name by remember { mutableStateOf("") }
-    var version by remember { mutableStateOf(versions.first()) }
+    var version by remember { mutableStateOf(Install.own(this@ProfilesPage).first()) }
     var opened by remember { mutableStateOf<File?>(null) }
     var erase by remember { mutableStateOf<Profile?>(null) }
     var pack by remember { mutableStateOf<ProfilePack.Pack?>(null) }
@@ -246,21 +247,41 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     pack?.let { k -> AddPack(k, { pack = null }, { progress = it }) { round++ } }
 }
 
-/** Which game a new profile is for: the newest ones at hand, the older ones by their lines behind a switch. */
+/** Which game a new profile is for: the versions tried on phones at hand, all others behind switches. */
 @Composable
 private fun MainActivity.Versions(all: List<String>, chosen: String, pick: (String) -> Unit) {
-    val (old, new) = remember { all.partition(Install::older) }
+    val own = remember { Install.own(this) }
+    val (snapshots, others) = remember(all) { (all - own.toSet()).partition(Mojang::snapshot) }
     var open by remember { mutableStateOf(false) }
-    Chips(new.map { it to it }, chosen, pick)
-    if (old.isEmpty()) return
-    Toggle(t("Starsze wersje", "Older versions"), open) {
+    var early by remember { mutableStateOf(false) }
+    Chips(own.map { it to it }, chosen, pick)
+    if (others.isNotEmpty()) Toggle(t("Pozostałe wersje", "Other versions"), open) {
         open = it
-        if (!it && chosen in old) pick(new.first())
+        if (!it && chosen in others) pick(own.first())
     }
-    if (open) for ((line, list) in Install.lines(old)) {
+    if (open) for ((line, list) in Install.lines(others)) {
         Text("Minecraft $line", color = Muted, fontSize = 13.sp)
         Chips(list.map { it to it }, chosen, pick)
     }
+    if (snapshots.isNotEmpty()) Toggle(t("Snapshoty (wersje testowe)", "Snapshots (test versions)"), early) {
+        early = it
+        if (!it && chosen in snapshots) pick(own.first())
+    }
+    // each line of the game has dozens, so only one line is open at a time
+    if (early) {
+        val lines = remember(snapshots) { snapshots.groupBy(Mojang::like) }
+        var line by remember { mutableStateOf(lines.keys.first()) }
+        Text(t("Przed wersją", "Before version"), color = Muted, fontSize = 13.sp)
+        Chips(lines.keys.map { it to it }, line) { line = it }
+        Text(t("Snapshoty $line", "Snapshots of $line"), color = Muted, fontSize = 13.sp)
+        Chips(lines[line].orEmpty().map { it to it }, chosen, pick)
+    }
+    if (chosen !in own) Text(
+        (if (Mojang.snapshot(chosen)) t("Snapshot to wersja testowa: może się nie uruchomić, a świata z niego zwykle nie otworzysz w starszej wersji. ", "A snapshot is a test version: it may not start, and its worlds usually do not open in an older one. ")
+        else t("Tej wersji nie sprawdzaliśmy na telefonach. ", "We have not tried this version on phones. ")) +
+            if (Mojang.modless(chosen)) t("Działa bez modów, więc też bez moda SlashClient.", "It runs without mods, so without the SlashClient mod too.") else if (remember(chosen) { Install.hud(this, chosen) } == null) t("Nie ma w niej moda SlashClient: HUD-u, naszego menu i pełnego benchmarku.", "It has no SlashClient mod: no HUD, no menu of ours and no full benchmark.") else "",
+        color = Muted, fontSize = 13.sp,
+    )
 }
 
 /** Asks before a pack becomes a new profile. */
@@ -358,7 +379,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     var trouble by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf<Mod?>(null) }
     var progress by remember { mutableStateOf("") }
-    val games = if (kind == Kind.MODPACKS) remember { Install.versions(this@ModsPage) } else listOf(version)
+    val games = if (kind == Kind.MODPACKS) remember { Install.releases(this@ModsPage).filterNot(Mojang::modless) } else listOf(version)
     LaunchedEffect(asked, pages, version, kind) {
         trouble = false
         if (pages == 1) found = null
@@ -425,12 +446,12 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     }
     Text(
         when (kind) {
-            Kind.MODS -> t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone.")
+            Kind.MODS -> if (Mojang.modless(version)) t("Minecraft $version działa na telefonie bez modów. Mody są od wersji 1.14.", "Minecraft $version runs without mods on a phone. Mods start with version 1.14.") else t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone.")
             Kind.PACKS -> t("Paczki zasobów z profilu „${profile.name}”. Włączysz je w grze: Opcje, Paczki zasobów.", "Resource packs of the profile “${profile.name}”. Turn them on in the game: Options, Resource Packs.")
             Kind.SHADERS -> t("Shadery wymagają moda Iris z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w grze: Opcje, Ustawienia grafiki, Paczki shaderów.", "Shaders need the Iris mod from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game: Options, Video Settings, Shader Packs.")
             Kind.DATAPACKS -> if (world == null) t("Datapack instaluje się do wybranego świata, a w tym profilu nie ma jeszcze żadnego. Najpierw stwórz świat w grze.", "A datapack is installed into a chosen world, and this profile has none yet. Create a world in the game first.")
                 else t("Datapack instaluje się do wybranego świata i zadziała, gdy znowu go otworzysz.", "A datapack is installed into a chosen world and works when you open it again.")
-            Kind.MODPACKS -> t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica i Minecrafta ${games.joinToString()}. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric and Minecraft ${games.joinToString()} work. Big packs written for computers may not start on a phone.")
+            Kind.MODPACKS -> t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica i Minecrafta ${span(games)}. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric and Minecraft ${span(games)} work. Big packs written for computers may not start on a phone.")
         },
         color = Muted, fontSize = 13.sp,
     )
@@ -472,7 +493,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
             val v = version ?: Mods.versions(f.project, kind, games).let { all ->
                 // authors also update their packs for older games, so the newest file is not always for the newest game
                 Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games)
-            } ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
+            } ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${span(games)}.", "This pack has no version for Fabric and Minecraft ${span(games)}."))
             Mods.download(v, pack, kind.end)
         }
         else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project, version?.let { Mods.chosen(place, f.project, it) }) }
@@ -506,7 +527,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         when {
             trouble -> Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet i szukaj jeszcze raz.", "Modrinth could not be reached. Check your connection and search again."), color = Bad)
             list == null -> Text(t("Szukam…", "Searching…"), color = Muted)
-            list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta ${games.joinToString()}.", "Nothing found for Minecraft ${games.joinToString()}."), color = Muted)
+            list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta ${span(games)}.", "Nothing found for Minecraft ${span(games)}."), color = Muted)
         }
         if (working) Text(t("Pobieranie…", "Downloading…") + progress, color = look.light)
         for (f in list.orEmpty()) Result(f)
@@ -516,6 +537,9 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         Dialog(t("Usunąć z profilu?", "Delete from the profile?"), m.name, t("Usuń", "Delete"), { remove = null; work(null, after = { round++ }) { m.file.deleteRecursively() } }, t("Anuluj", "Cancel"), { remove = null })
     }
 }
+
+/** Versions of the game in a sentence; `games` go from the newest. */
+private fun span(games: List<String>) = if (games.size > 1) "${games.last()}–${games.first()}" else games.joinToString()
 
 /** Every version of a project that works with these versions of the game. */
 @Composable
@@ -531,7 +555,7 @@ private fun Versions(f: Found, kind: Kind, games: List<String>, close: () -> Uni
             val all = list
             if (trouble) Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet.", "Modrinth could not be reached. Check your connection."), color = Bad)
             else if (all == null) Text(t("Wczytuję…", "Loading…"), color = Muted)
-            else if (all.isEmpty()) Text(t("Brak wersji dla Minecrafta ${games.joinToString()}.", "No version for Minecraft ${games.joinToString()}."), color = Muted)
+            else if (all.isEmpty()) Text(t("Brak wersji dla Minecrafta ${span(games)}.", "No version for Minecraft ${span(games)}."), color = Muted)
             else LazyColumn(Modifier.heightIn(max = 460.dp)) {
                 items(all) { v ->
                     val type = when (v.optString("version_type")) { "beta" -> " beta"; "alpha" -> " alpha"; else -> "" }

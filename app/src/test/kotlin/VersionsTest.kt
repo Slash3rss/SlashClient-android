@@ -23,10 +23,10 @@ class VersionsTest {
 
     @Test
     fun olderVersionsAreToldApart() {
-        assertEquals(listOf("1.19.4", "1.20"), (now + listOf("26.2", "1.21.11", "1.20.1", "1.19.4", "1.20", "26.10")).filter(Install::older))
+        assertEquals(listOf("0.9"), (now + listOf("26.2", "1.21.11", "1.14", "1.19.4", "1.5.2", "1.0", "0.9", "26.10")).filter(Install::older))
         assertNull(Install.unsupported("26.3", now))
         assertTrue(listOf("1.19.4", "26.4.1").all { it in Install.unsupported("1.19.4", now)!! })
-        assertTrue(Install.unsupported("1.19.4", now) != Install.unsupported("27.1", now)!!.replace("27.1", "1.19.4"))
+        assertTrue(Install.unsupported("0.9", now) != Install.unsupported("27.1", now)!!.replace("27.1", "0.9"))
         assertEquals(mapOf("26" to listOf("26.2", "26.1.2"), "1.21" to listOf("1.21.11", "1.21.1"), "1.20" to listOf("1.20.1")), Install.lines(listOf("26.2", "26.1.2", "1.21.11", "1.21.1", "1.20.1")))
     }
 
@@ -47,6 +47,67 @@ class VersionsTest {
     @Test
     fun benchmarkWorldFitsTheGame() {
         assertEquals(listOf("benchmark-old.zip", "benchmark-old.zip", "benchmark-26.1.zip", "benchmark.zip", "benchmark.zip"), listOf("1.20.1", "1.21.11", "26.1.2", "26.2", "26.4.1").map(Benchmark::template))
+    }
+
+    @Test
+    fun mojangsListIsReadToTheOldest() {
+        fun one(id: String, type: String) = JSONObject().put("id", id).put("type", type).put("url", "https://x/$id").put("sha1", "ab")
+        fun list(vararg v: JSONObject) = JSONObject().put("versions", JSONArray(v.toList())).toString()
+        val oldest = one(Install.OLDEST, "release")
+        val all = Mojang.read(list(one("26.5-snapshot-2", "snapshot"), one("26.4", "release"), one("26.4-rc-1", "snapshot"), one("1.21.5", "release"), one("25w14a", "snapshot"), one("../x", "release"), oldest, one("rd-1", "old_alpha")))
+        assertEquals(listOf("26.5-snapshot-2 26.5", "26.4 26.4", "26.4-rc-1 26.4", "1.21.5 1.21.5", "25w14a 1.21.5", "${Install.OLDEST} ${Install.OLDEST}"), all.map { "${it.id} ${it.like}" })
+        // cut short or something else: the old list stays
+        assertTrue(Mojang.read(list(one("26.4", "release"))).isEmpty())
+        assertTrue(Install.versionOrder.compare("26.5-snapshot-2", "26.4.1") > 0 && Install.versionOrder.compare("26.4-rc-1", "26.4") == 0)
+    }
+
+    @Test
+    fun oldGamesGoStraightToServersToo() {
+        fun to(version: String, server: String) = Game.straight(version, listOf("--quickPlayMultiplayer", server)).joinToString(" ")
+        assertEquals("--quickPlayMultiplayer a.pl:5", to("1.20.1", "a.pl:5"))
+        assertEquals("--server a.pl --port 5", to("1.19.4", "a.pl:5"))
+        assertEquals("--server a.pl", to("1.14", "a.pl"))
+        assertEquals("--server ::1", to("1.14", "::1"))
+        assertEquals("--server [::1] --port 7", to("1.14", "[::1]:7"))
+        assertTrue(Game.straight("1.16.5", listOf("--quickPlaySingleplayer", "World")).isEmpty())
+    }
+
+    @Test
+    fun ourModKnowsWhereItRuns() {
+        assertEquals(listOf("1.21.6", "1.21.7", "1.21.8"), listOf("1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.6-rc1", "25w14a").filter { Mojang.within(it, ">=1.21.6 <1.21.9") })
+        assertEquals(listOf("26.2", "26.2.1"), listOf("26.1.2", "26.2", "26.2.1", "26.20", "26.3").filter { Mojang.within(it, "~26.2") })
+        assertTrue(!Mojang.within("1.21", ""))
+    }
+
+    /** With SLASH_ASSETS=build/assets/common: the phone makes of each version that comes with the app what tools/assets.mjs made. */
+    @Test
+    fun phoneMakesTheSameFiles() {
+        val root = System.getenv("SLASH_ASSETS").orEmpty()
+        org.junit.Assume.assumeTrue(root.isNotEmpty())
+        val own = java.io.File(root, "versions").listFiles()!!
+        fun lines(d: java.io.File) = java.io.File(d, "files.txt").readLines().map(::GameFile)
+        val known = own.flatMap(::lines).associateBy { it.path }
+        fun get(url: String) = JSONObject(java.net.URL(url).readText())
+        val list = Mojang.read(java.net.URL("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").readText())
+        for (d in own) {
+            val (files, launch) = Mojang.describe(d.name, get(list.first { it.id == d.name }.url), get("https://meta.fabricmc.net/v2/versions/loader/${d.name}/0.20.1/profile/json"), lines(d).first { it.path.startsWith("mods/") }, known)
+            // not the address: Mojang and Maven Central both have JNA; the index of the sounds and the like changes with new translations
+            fun text(l: List<GameFile>) = l.filter { !it.path.startsWith("assets/") }.map { "${it.sha1} ${it.size} ${it.path}" }.sorted().joinToString("\n")
+            assertEquals(d.name, text(lines(d)), text(files))
+            val theirs = JSONObject(java.io.File(d, "launch.json").readText())
+            for (k in listOf("mainClass", "classpath", "assetIndex", "version", "jvm", "game")) assertEquals("${d.name} $k", theirs.get(k).toString(), launch.get(k).toString())
+        }
+        // without Fabric, and before 1.13 with our LWJGL 2
+        fun old(id: String) = Mojang.describe(id, get(list.first { it.id == id }.url), null, null, known).let { (files, launch) -> launch to files.map { it.path } }
+        for (id in listOf("1.13.2", "1.12.2", "1.8.9", "1.7.2", "1.6.1")) {
+            val (launch, paths) = old(id)
+            assertEquals(id, id != "1.13.2", launch.getBoolean("lwjgl2"))
+            assertEquals(id, "net.minecraft.client.main.Main", launch.getString("mainClass"))
+            assertEquals(id, id == "1.7.2" || id == "1.6.1", launch.getBoolean("named"))
+            assertEquals(id, id != "1.6.1", launch.has("log")) // 1.6 has no Log4j
+            assertTrue(id, paths.none { "lwjgl-platform" in it || it.endsWith("/lwjgl-2.9.4-nightly-20150209.jar") || it.endsWith("/jna-4.4.0.jar") })
+            for (m in listOf("lwjgl", "lwjgl-glfw", "lwjgl-opengl", "lwjgl-openal")) assertEquals("$id $m", 1, paths.count { it.endsWith("/$m-3.3.3.jar") })
+        }
     }
 
     @Test

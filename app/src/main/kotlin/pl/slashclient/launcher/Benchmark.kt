@@ -366,6 +366,7 @@ class BenchmarkRun(private val game: GameActivity, private val profile: Profile,
 /** The mod's test on its own scene, a turn in one of the player's worlds, or the quick one. */
 internal fun MainActivity.benchmark(byMod: Boolean, world: String? = null) {
     if (busy()) return
+    if (byMod && Install.hud(this, profile.version) == null) { message = t("Ten benchmark robi mod SlashClient, a dla Minecrafta ${profile.version} go nie ma. Spróbuj szybkiego testu.", "This benchmark is done by the SlashClient mod, which Minecraft ${profile.version} does not have. Try the quick test."); return }
     if (Game.running(this)) { message = t("Najpierw wyjdź z gry.", "Leave the game first."); return }
     lifecycleScope.launch {
         try {
@@ -381,6 +382,7 @@ internal fun MainActivity.benchmark(byMod: Boolean, world: String? = null) {
 
 @Composable
 internal fun MainActivity.BenchmarkPage() = Page("Benchmark") {
+    val byMod = remember(profile.version) { Install.hud(this@BenchmarkPage, profile.version) != null }
     val results by produceState(emptyList<JSONObject>()) { value = withContext(Dispatchers.IO) { Benchmark.results(this@BenchmarkPage) } }
     val mods by produceState<Set<String>?>(null, profile.dir) { value = withContext(Dispatchers.IO) { Mods.list(profile).filter { it.on }.map { it.id }.toSet() } }
     Card {
@@ -392,9 +394,11 @@ internal fun MainActivity.BenchmarkPage() = Page("Benchmark") {
             ), color = Muted, fontSize = 13.sp,
         )
         Text(t("Profil: ", "Profile: ") + "${profile.name} (Minecraft ${profile.version})", fontWeight = FontWeight.Bold)
-        Primary(t("Pełny benchmark", "Full benchmark"), Modifier.fillMaxWidth()) { benchmark(true) }
-        Item(Icon.FPS, t("Szybki test", "Quick test"), t("Minuta w jednym miejscu, kamera się obraca", "A minute in one place, the camera turns")) { benchmark(false) }
-        Item(Icon.WORLDS, t("Własny świat", "Own world"), t("Pół minuty: dotknij licznika przy świecie", "Half a minute: tap the gauge next to a world")) { screen = MainActivity.Screen.WORLDS }
+        if (byMod) Primary(t("Pełny benchmark", "Full benchmark"), Modifier.fillMaxWidth()) { benchmark(true) }
+        else Text(t("Pełny benchmark i test we własnym świecie robi mod SlashClient, a dla Minecrafta ${profile.version} go nie ma.", "The full benchmark and the test in your own world are done by the SlashClient mod, which Minecraft ${profile.version} does not have."), color = Muted, fontSize = 13.sp)
+        // older games cannot go straight into a world
+        if (Install.versionOrder.compare(profile.version, "1.20") >= 0) Item(Icon.FPS, t("Szybki test", "Quick test"), t("Minuta w jednym miejscu, kamera się obraca", "A minute in one place, the camera turns")) { benchmark(false) }
+        if (byMod) Item(Icon.WORLDS, t("Własny świat", "Own world"), t("Pół minuty: dotknij licznika przy świecie", "Half a minute: tap the gauge next to a world")) { screen = MainActivity.Screen.WORLDS }
     }
     for ((i, j) in results.withIndex()) Card {
         val before = Benchmark.before(results, i)

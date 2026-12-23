@@ -70,3 +70,22 @@ Tabela `FIXES` w `tools/assets.mjs`, obok opcji wspólnych z 26.3:
 
 `native/glfw/test/`: `check.cpp` wysyła zdarzenia SDL i sprawdza, co słyszy gra; `Check.java` robi to, co gra przy starcie, z jarami
 wybranej wersji LWJGL; `stubgl.cpp` zastępuje w tych testach `libslashgl.so`. Działają z `/data/local/tmp`, bez okna aplikacji.
+
+## Wszystkie pozostałe wersje (od 1.0) i snapshoty
+
+W aplikacji są gotowe pliki 14 wersji, na które jest nasz mod (`Install.own`). Resztę zna lista Mojanga, a `Mojang.kt` robi na telefonie
+te same dwa pliki co `tools/assets.mjs` (`files/mojang/<wersja>/files.txt` i `launch.json`). Czego wersja potrzebuje, widać po jej
+bibliotekach, więc nowa wersja działa bez aktualizacji launchera, dopóki nie zmieni Javy albo LWJGL. Test
+`phoneMakesTheSameFiles` (ze zmienną `SLASH_ASSETS=build/assets/common`) porównuje obie drogi dla wszystkich 14 wersji.
+
+| Wersje | Co inaczej |
+|---|---|
+| 1.14–1.19.4 | jary LWJGL 3.1/3.2 zamienione na 3.3.3 z naszymi bibliotekami |
+| 1.7–1.18.1 | ustawienia logu od Mojanga: bez nich wiadomość z czatu mogłaby uruchomić obcy kod (Log4Shell) |
+| 1.0–1.13.2 | bez Fabrica, więc bez modów |
+| 1.0–1.12.2 | LWJGL 2: `lwjgl2/new` to nasze klasy okna, myszy i klawiatury nad GLFW, a `lwjgl2/more` dopisuje brakujące funkcje do źródeł LWJGL 3 |
+| 1.6–1.7.2 | gra szuka dźwięków po nazwach: `named-assets` ma dowiązania do plików z sumami |
+| 1.0–1.5.2 | aplet: startuje go `AppletGame`, a `applet.jar` zastępuje klasę Javy, która bez pulpitu odmawia pracy; dźwięki są w `resources` profilu |
+
+Mod trafia też do sąsiednich wersji z jego `fabric.mod.json` (np. 1.21.6 i 1.21.7 dostają ten z 1.21.8). Wyjątek: 1.21.9, bo Fabric API
+nie ma tam `WorldRenderEvents` i gra zamykała się przy starcie.

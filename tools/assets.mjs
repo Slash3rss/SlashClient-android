@@ -3,7 +3,7 @@
 // which the phone downloads) and of the parts of our mod, which lie in hud.zip once for all versions; next to it licences. build/assets/<abi>: Java.
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { execFileSync } from 'node:child_process';
 const [abi, mods] = process.argv.slice(2), LOADER = '0.20.1';
-// the version -> its Fabric API. Those before 26.3 want GLFW instead of SDL; the launcher shows them only with Install.OLDER on.
+// the version -> its Fabric API. Those before 26.3 want GLFW instead of SDL.
 const VERSIONS = { '26.4.1': '0.170.0+26.4.1', '26.4': '0.169.4+26.4', '26.3': '0.170.0+26.3',
   '26.2': '0.161.0+26.2', '26.1.2': '0.155.3+26.1.2', '1.21.11': '0.141.6+1.21.11', '1.21.10': '0.138.4+1.21.10', '1.21.8': '0.136.1+1.21.8', '1.21.5': '0.128.2+1.21.5',
   '1.21.4': '0.119.4+1.21.4', '1.21.1': '0.116.17+1.21.1', '1.20.6': '0.100.8+1.20.6', '1.20.4': '0.97.3+1.20.4', '1.20.1': '0.92.12+1.20.1' };
@@ -62,6 +62,10 @@ const jar = path.resolve(mods, `slashclient-hud-${MC}.jar`), dir = `${parts}/${M
 if (fs.existsSync(jar)) {
   fs.mkdirSync(dir);
   execFileSync(`${JDK}/jar`, ['xf', jar], { cwd: dir });
+  // other versions of the game that this build of the mod says it runs in: the phone puts it there too
+  const l = JSON.parse(fs.readFileSync(`${vo}/launch.json`, 'utf8')); l.mod = JSON.parse(fs.readFileSync(`${dir}/fabric.mod.json`, 'utf8')).depends.minecraft
+    .replace('>=1.21.9 ', '>=1.21.10 '); // it says so, but Fabric API for 1.21.9 has no WorldRenderEvents and the game stops at the start
+  fs.writeFileSync(`${vo}/launch.json`, JSON.stringify(l));
   fs.writeFileSync(`${vo}/hud.txt`, fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
     const file = path.join(f.parentPath, f.name), sha = crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
     fs.copyFileSync(file, `${parts}/all/${sha}`);
@@ -75,6 +79,29 @@ console.log('hud.zip', fs.statSync(`${out}/hud.zip`).size >> 20, 'MB');
 fs.mkdirSync('build/boot', { recursive: true });
 run(`${JDK}/javac`, '--release', '25', '-d', 'build/boot', 'boot/pl/slashclient/boot/Main.java');
 run(`${JDK}/jar`, 'cf', `${out}/boot.jar`, '-C', 'build/boot', 'pl', '-C', 'boot', 'META-INF');
+// LWJGL 2 for games before 1.13: classes of ours, and those of LWJGL 3 with what only LWJGL 2 had added at their end
+const L2 = 'build/lwjgl2', maven3 = (m, end = '') => `https://repo1.maven.org/maven2/org/lwjgl/${m}/3.3.3/${m}-3.3.3${end}.jar`;
+fs.rmSync(L2, { recursive: true, force: true }); fs.mkdirSync(`${L2}/classes`, { recursive: true });
+const jars = ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal'];
+for (const m of jars) fs.writeFileSync(`${L2}/${m}.jar`, await bytes(maven3(m)));
+fs.writeFileSync(`${L2}/jsr305.jar`, await bytes('https://repo1.maven.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar'));
+const sources = [];
+for (const [m, names] of [['opengl', ['GL11', 'GL20', 'GL21', 'ARBShaderObjects', 'ARBOcclusionQuery']], ['openal', ['AL', 'AL10']]]) {
+  fs.writeFileSync(`${L2}/${m}-sources.jar`, await bytes(maven3(`lwjgl-${m}`, '-sources')));
+  for (const n of names) {
+    const p = `org/lwjgl/${m}/${n}.java`;
+    run(`${JDK}/jar`, '--extract', '--file', `${L2}/${m}-sources.jar`, '--dir', L2, p);
+    let s = fs.readFileSync(`${L2}/${p}`, 'utf8').replace(/ {4}static void destroy\(\) \{[^}]*\}/, '');
+    s = `${s.slice(0, s.lastIndexOf('}'))}\n    // ---- of SlashClient, not of LWJGL\n\n${fs.readFileSync(`lwjgl2/more/${n}.java`, 'utf8')}}\n`;
+    fs.writeFileSync(`${L2}/${p}`, s); sources.push(`${L2}/${p}`);
+  }
+}
+for (const f of fs.readdirSync('lwjgl2/new', { recursive: true })) if (f.endsWith('.java')) sources.push(path.join('lwjgl2/new', f));
+run(`${JDK}/javac`, '--release', '25', '-nowarn', '-encoding', 'UTF-8', '-cp', [...jars, 'jsr305'].map((j) => `${L2}/${j}.jar`).join(';'), '-d', `${L2}/classes`, ...sources);
+run(`${JDK}/jar`, 'cf', `${out}/lwjgl2.jar`, '-C', `${L2}/classes`, '.');
+fs.mkdirSync(`${L2}/desktop`);
+run(`${JDK}/javac`, '-nowarn', '-Xlint:-removal', '--patch-module', 'java.desktop=lwjgl2/desktop', '-d', `${L2}/desktop`, 'lwjgl2/desktop/java/applet/Applet.java');
+run(`${JDK}/jar`, 'cf', `${out}/applet.jar`, '-C', `${L2}/desktop`, '.');
 const T = 'third_party', lic = { 'SDL (zlib)': 'SDL/LICENSE.txt', 'LWJGL (BSD-3-Clause)': 'lwjgl3/LICENSE.md', 'OpenAL Soft (LGPL-2.0) · https://github.com/kcat/openal-soft': 'openal-soft/COPYING',
   'FreeType (FTL)': 'freetype/docs/FTL.TXT', 'libffi (MIT)': 'libffi/LICENSE', 'SPIRV-Cross (Apache-2.0)': 'SPIRV-Cross/LICENSE', 'shaderc (Apache-2.0)': 'shaderc/LICENSE', 'Mesa (MIT) · https://mesa3d.org': 'mesa/docs/license.rst',
   'libadrenotools (BSD-2-Clause)': 'libadrenotools/LICENSE' };

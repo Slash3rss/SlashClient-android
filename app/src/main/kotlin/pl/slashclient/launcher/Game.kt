@@ -122,14 +122,16 @@ object Options {
     }
     private const val LENT = ".lent"
 
-    fun beforeStart(file: File, polish: Boolean) {
+    fun beforeStart(file: File, polish: Boolean, version: String) {
         giveBack(file)
         val first = mapOf(
             "maxFps" to "60", "renderDistance" to "8", "onboardAccessibility" to "false", "tutorialStep" to "none",
             "lang" to if (polish) "pl_pl" else "en_us",
         ) - read(file).keys
+        // before 1.11 languages were called pl_PL, and another name stops the oldest games
+        val lang = (first["lang"] ?: read(file)["lang"])?.takeIf { '_' in it && Install.versionOrder.compare(version, "1.11") < 0 }?.let { it.substringBefore('_') + "_" + it.substringAfter('_').uppercase() }
         // after an unclean end the game would switch itself to OpenGL, which it cannot use here; versions without these settings skip them
-        change(file, first + mapOf("preferredGraphicsBackend" to "\"vulkan\"", "startedCleanly" to "true"))
+        change(file, first + (if (lang == null) emptyMap() else mapOf("lang" to lang)) + mapOf("preferredGraphicsBackend" to "\"vulkan\"", "startedCleanly" to "true"))
     }
 }
 
@@ -184,11 +186,11 @@ object Game {
         val dir = profile.dir
         val shared = Install.shared(context)
         val libs = context.applicationInfo.nativeLibraryDir
-        val launch = JSONObject(context.assets.open("versions/$version/launch.json").bufferedReader().readText())
+        val launch = Install.launch(context, version)
         val jars = launch.getJSONArray("classpath")
         // what an older version needs besides, from the table in tools/assets.mjs
         fun own(what: String) = launch.getJSONArray(what).let { a -> Array(a.length()) { a.getString(it) } }
-        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:") { Install.place(context.filesDir, profile, jars.getString(it)).path }
+        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:" + if (launch.optBoolean("lwjgl2")) "${context.filesDir}/lwjgl2.jar:" else "") { Install.place(context.filesDir, profile, jars.getString(it)).path }
         return arrayOf(
             log(context).path, Install.javaDir(context).path, dir.path, "pl/slashclient/boot/Main",
             "-Djava.class.path=$classpath",
@@ -212,20 +214,31 @@ object Game {
             "-DFabricMcEmu=net.minecraft.client.main.Main",
             "-Dminecraft.launcher.brand=SlashClient",
             *own("jvm"),
+            *(if (launch.optBoolean("applet")) arrayOf("--patch-module=java.desktop=${context.filesDir}/applet.jar") else emptyArray()),
+            *launch.optString("log").let { if (it.isEmpty()) emptyArray() else arrayOf("-Dlog4j.configurationFile=$shared/$it", "-Dlog4j2.formatMsgNoLookups=true") },
             *bridge.toTypedArray(),
             "--",
             // without the real size the game assumes 854x480 and puts every touch in the wrong place
             "--width", "$width", "--height", "$height",
             "--username", account.name, "--uuid", account.uuid.replace("-", ""), "--accessToken", account.token,
             "--xuid", account.xuid, "--clientId", Accounts.CLIENT_ID,
-            "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", "$shared/assets",
-            "--assetIndex", launch.getString("assetIndex"), "--versionType", "release", *own("game"), *quick.toTypedArray(),
+            "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", if (launch.optBoolean("named")) Install.named(context.filesDir).path else "$shared/assets",
+            "--assetIndex", launch.getString("assetIndex"), "--versionType", "release", *own("game"),
+            *(if (launch.optBoolean("session")) arrayOf("--session", "token:${account.token}:${account.uuid.replace("-", "")}") else emptyArray()), *straight(version, quick).toTypedArray(),
         )
+    }
+
+    /** Before 1.20 the game could go straight only to a server, and asked for it in another way; to a world the player goes from its menu. */
+    fun straight(version: String, quick: List<String>): List<String> {
+        if (quick.isEmpty() || Install.versionOrder.compare(version, "1.20") >= 0) return quick
+        if (quick[0] != "--quickPlayMultiplayer") return emptyList()
+        val port = quick[1].substringAfterLast(':', "").takeIf { it.toIntOrNull() != null && (quick[1].count { c -> c == ':' } == 1 || "]:" in quick[1]) }
+        return listOf("--server", if (port == null) quick[1] else quick[1].removeSuffix(":$port")) + if (port == null) emptyList() else listOf("--port", port)
     }
 
     /** The Fabric that comes with a version of the game. */
     fun loader(context: Context, version: String) =
-        Regex("/fabric-loader/([^/]+)/").find(context.assets.open("versions/$version/launch.json").bufferedReader().use { it.readText() })!!.groupValues[1]
+        (if (Install.listed(context, version).isEmpty()) Install.own(context).first() else version).let { v -> Install.listed(context, v).firstNotNullOf { Regex("/fabric-loader/([^/]+)/").find(it.path)?.groupValues?.get(1) } }
 
     enum class End { CRASH, SYSTEM }
 

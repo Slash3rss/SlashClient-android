@@ -22,8 +22,8 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 ## Jak to działa
 
 - `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
-- starsze wersje (26.2–1.20.1): pliki i mod są w `tools/assets.mjs` (`VERSIONS`), a to, co zmienić w bibliotekach i opcjach, w tabeli `FIXES`;
-  gracz zobaczy je po ustawieniu `Install.OLDER = true`. Java 25 uruchamia je wszystkie; okno i biblioteki: `docs/starsze-wersje.md`
+- wersje z naszym modem są w `tools/assets.mjs` (`VERSIONS`, `FIXES`); wszystkie inne od 1.0 i snapshoty telefon przygotowuje sam
+  z listy Mojanga (`Mojang.kt`, `lwjgl2/`). Java 25 uruchamia je wszystkie; szczegóły: `docs/starsze-wersje.md`
 - mod leży w `hud.zip` raz dla wszystkich wersji, a telefon składa z niego jar (`Install.putHud`); wersja bez zbudowanego jara startuje bez moda
 - `ProfilePack.kt` – profil w pliku `.mrpack`, wspólnym z launcherem na PC; `Crash.kt` – powód awarii z logu; `PlayTime.kt` – czas gry;
   `Storage.kt` – zajęte miejsce i nieużywane wersje gry

@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
         SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
         chosen = Profiles.current(this)
         startSocial()
+        lifecycleScope.launch(Dispatchers.IO) { Mojang.refresh(filesDir) }
         lifecycleScope.launch(Dispatchers.IO) {
             val saved = Accounts.saved(this@MainActivity)
             val r = Install.ready(this@MainActivity, profile)
