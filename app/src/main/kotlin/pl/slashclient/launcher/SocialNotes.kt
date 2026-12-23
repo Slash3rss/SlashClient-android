@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 
 /** Android's notifications about messages and invitations, as long as the launcher runs; and word to Social that the network is back. */
 class SocialNotes(private val app: Context, social: Social) {
@@ -29,7 +30,9 @@ class SocialNotes(private val app: Context, social: Social) {
     }
 
     private fun show(n: Ping, tag: String = n.chat) {
-        val open = if (n.chat == GAME) Intent(app, GameActivity::class.java) else Intent(app, MainActivity::class.java).putExtra("chat", n.chat).putExtra("group", n.group)
+        val open = if (n.chat == GAME) Intent(app, GameActivity::class.java)
+        else if (n.chat.startsWith(BUG)) Intent(Intent.ACTION_VIEW, Uri.parse("${Social.address(app)}/zgloszenia/${n.chat.removePrefix(BUG)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        else Intent(app, MainActivity::class.java).putExtra("chat", n.chat).putExtra("group", n.group)
         notes.notify(
             tag, 1,
             // on a locked phone Android hides the text, unless the player lets it show
@@ -42,5 +45,8 @@ class SocialNotes(private val app: Context, social: Social) {
     companion object {
         /** Stands for a conversation in a notification the game asked for. */
         const val GAME = "game"
+
+        /** Before a bug report's number, in place of a conversation. */
+        const val BUG = "bug:"
     }
 }

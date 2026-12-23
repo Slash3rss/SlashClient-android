@@ -483,6 +483,7 @@ class Social(val server: String, private val device: String, private val client:
                 if (e.optBoolean("notify") && f?.stream != null && !f.muted) onNews(Ping(f.id, false, f.name, t("nadaje na żywo: ", "is live: ") + f.stream.title.ifEmpty { f.stream.category }))
             }
             "clan" -> clans.onEvent(e)
+            "bug-reply" -> onNews(Ping(SocialNotes.BUG + e.getInt("id"), false, t("Zgłoszenie #${e.getInt("id")}", "Report #${e.getInt("id")}"), t("Masz nową odpowiedź: ", "You have a new answer: ") + e.optString("title")))
             "party" -> parties.onEvent(e.getJSONObject("party"))
             else -> if (type.startsWith("communit")) communities.onEvent(type, e)
         }

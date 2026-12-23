@@ -46,7 +46,7 @@ class Settings(private val context: Context) {
         set(v) = prefs.edit().putBoolean("updates", v).apply()
     /** How big everything in the launcher is, in percent of what Android would draw. */
     var scale: Int
-        get() = prefs.getInt("scale", 88)
+        get() = prefs.getInt("scale", 80).coerceAtMost(100) // 115 was once the largest
         set(v) = prefs.edit().putInt("scale", v).apply()
     // a phone sold with 6 GB reports a little less
     var memory: Int

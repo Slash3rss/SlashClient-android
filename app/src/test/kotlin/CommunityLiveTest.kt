@@ -270,15 +270,27 @@ class CommunityLiveTest {
         val nel = Phone("Nela")
         val oto = Phone("Oto")
         assertEquals("site", nel.s.bugs)
-        assertEquals("title_too_short", nel.code { Bugs.send(it, "abc", "Za krótki tytuł zgłoszenia", null) })
-        val id = Bugs.send(nel.social, "Gra się nie włącza", "Po kliknięciu Graj nic się nie dzieje.", "Session ID is token:eyJhbGciOi.abcdef0123456789.xyz\n--accessToken, tajne0123456789\nZwykła linia ąę")
+        val details = obj("launcher" to Bugs.VERSION, "os" to "Android 16, Samsung S24", "gpu" to "Adreno (TM) 619, Turnip").put("mods", org.json.JSONArray(listOf("Sodium 0.6.13")))
+        val url = Bugs.start(nel.social, "Session ID is token:eyJhbGciOi.abcdef0123456789.xyz\n--accessToken, tajne0123456789\nZwykła linia ąę", details)
+        assertTrue(url, Regex("$server/zgloszenia\\?nowe=1&wersja=Android(\\+|%20)[\\w.-]+&log=\\w{10}&szkic=[\\w-]{22}").matches(url))
+        // without a log there is no log in the address
+        assertTrue("log=" !in Bugs.start(nel.social, "", details))
+        // what the website does with it once the player has signed in
+        val (logId, draft) = listOf("log", "szkic").map { Regex("$it=([\\w-]+)").find(url)!!.groupValues[1] }
+        val id = nel.social.call("POST", "/v1/bugs", obj("title" to "Gra się nie włącza", "body" to "Po kliknięciu Graj nic się nie dzieje.", "logId" to logId, "draft" to draft)).getJSONObject("bug").getInt("id")
+        assertEquals("Sodium 0.6.13", nel.social.call("GET", "/v1/bugs/$id").getJSONObject("bug").getJSONObject("details").getJSONArray("mods").getString(0))
         assertEquals(listOf(id), Bugs.list(nel.social, true).map { it.id })
         assertEquals(emptyList<Int>(), Bugs.list(oto.social, true).map { it.id })
-        assertTrue(Bugs.list(oto.social, false).any { it.id == id })
-        Bugs.answer(oto.social, id, "U mnie też.")
+        // someone else's report is nobody's business
+        assertTrue(Bugs.list(oto.social, false).none { it.id == id })
+        assertEquals("private", oto.code { Bugs.one(it, id) })
+        Bugs.answer(nel.social, id, "Dalej to samo.")
         val (bug, answers) = Bugs.one(nel.social, id)
-        assertEquals("open", bug.status)
-        assertEquals("U mnie też.", answers.single().body)
+        assertTrue(bug.open)
+        assertEquals("Dalej to samo.", answers.single().body)
+        // an answer from the team is told about, and its notification leads to the report
+        Bugs.answer(Social(server, "Szef", "0.0.0", { null }) {}.apply { signInTest("Szef") }, id, "Sprawdzimy.")
+        until("the team's answer") { nel.news.any { it.chat == SocialNotes.BUG + id && "Gra się nie włącza" in it.text } }
         // the log that anyone can open has no token in it
         val log = nel.social.call("GET", "/v1/bugs/$id").getJSONObject("bug").optString("logId")
         val text = String(nel.social.http("GET", "/v1/logs/$log", null, "", false))

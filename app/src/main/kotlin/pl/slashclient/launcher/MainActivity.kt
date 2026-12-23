@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
     internal var code by mutableStateOf<DeviceCode?>(null)
     internal var message by mutableStateOf<String?>(null)
     internal var crashed by mutableStateOf(false)
+    /** What a bug report would send, and the log, while the player is asked about them. */
+    internal var report by mutableStateOf<Pair<org.json.JSONObject, String>?>(null)
     /** Why the last game closed, when its log says something we know. */
     internal var cause by mutableStateOf<String?>(null)
     internal var ready by mutableStateOf(false)
@@ -366,6 +368,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun askReport() {
+        lifecycleScope.launch { report = withContext(Dispatchers.IO) { Bugs.details(this@MainActivity, profile) to Game.readLog(this@MainActivity) } }
+    }
+
     internal fun shareLog() {
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) { Game.readLog(this@MainActivity).takeLast(120_000) }
@@ -567,11 +573,15 @@ class MainActivity : ComponentActivity() {
         ask?.let { (text, yes) ->
             Dialog("Minecraft $version", text, t("Pobierz", "Download"), { ask = null; yes() }, t("Anuluj", "Cancel"), { ask = null })
         }
+        report?.let { (details, log) -> ReportDialog(details, log) }
         if (crashed) {
+            // for a player who is not signed in nobody asked the server for this yet
+            LaunchedEffect(Unit) { withContext(Dispatchers.IO) { social?.loadFeatures() } }
+            val site = !social?.state?.collectAsState()?.value?.bugs.isNullOrEmpty()
             Dialog(
                 t("Gra się zamknęła", "The game closed"), cause ?: t("Coś poszło nie tak. Log pomoże nam to naprawić, nie ma w nim danych logowania.", "Something went wrong. The log helps us fix it and holds no sign-in data.") +
                     if (Mods.list(profile).any { it.on }) t(" Jeśli stało się to po dodaniu moda, wyłącz go w zakładce Mody.", " If it began after adding a mod, turn it off under Mods.") else "",
-                t("Udostępnij log", "Share the log"), { crashed = false; shareLog() }, t("Zamknij", "Close"), { crashed = false },
+                if (site) t("Zgłoś błąd", "Report a bug") else t("Udostępnij log", "Share the log"), { crashed = false; if (site) askReport() else shareLog() }, t("Zamknij", "Close"), { crashed = false },
             )
         }
         message?.let { Dialog("SlashClient", it, "OK", { message = null }) }
@@ -583,7 +593,7 @@ class MainActivity : ComponentActivity() {
             onDismissRequest = { if (big == null) onNo() }, modifier = Modifier.border(1.dp, GlassEdge, RoundedCornerShape(16.dp)), shape = RoundedCornerShape(16.dp), containerColor = Panel,
             title = { Text(title, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (big != null) Text(big, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Gold)
                     Text(text, color = Muted)
                 }
@@ -840,7 +850,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     internal fun Size(s: Settings) =
-        Choice(Icon.SEARCH, t("Wielkość interfejsu", "Interface size"), t("Napisy i przyciski w launcherze. Gry nie zmienia.", "Text and buttons in the launcher. The game stays as it is."), listOf(80 to t("Mała", "Small"), 88 to t("Zwykła", "Normal"), 100 to t("Duża", "Large"), 115 to t("Bardzo duża", "Very large")), s.scale) {
+        Choice(Icon.SEARCH, t("Wielkość interfejsu", "Interface size"), t("Napisy i przyciski w launcherze. Gry nie zmienia.", "Text and buttons in the launcher. The game stays as it is."), listOf(72 to t("Mała", "Small"), 80 to t("Zwykła", "Normal"), 88 to t("Duża", "Large"), 100 to t("Bardzo duża", "Very large")), s.scale) {
             // the screen is made anew, which would stop what is going on
             if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.scale) { s.scale = it; recreate() }
         }

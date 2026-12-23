@@ -1,6 +1,14 @@
 package pl.slashclient.launcher
 
+import android.app.ActivityManager
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
 import android.os.Build
+import android.view.Display
+import org.json.JSONArray
 import org.json.JSONObject
 
 class Bug(j: JSONObject) {
@@ -12,6 +20,8 @@ class Bug(j: JSONObject) {
     val status: String = j.optString("status")
     val at = j.optLong("createdAt")
     val answers = j.optInt("comments")
+    /** Whether an answer can be added: a private report that is closed takes none (reports from before are public and always do). */
+    val open = !j.optBoolean("private") || status == "open" || status == "confirmed"
 }
 
 /** An answer under a report; `staff`: from the people behind SlashClient. */
@@ -22,29 +32,64 @@ class BugAnswer(j: JSONObject) {
     val body: String = j.optString("body")
 }
 
-/** The website's list of bug reports, which anyone can read. */
+/** Bug reports: written on the website, seen by their author and the team (those from before by everyone). */
 object Bugs {
     /** The latest reports of everyone, or only this player's. */
     // shortcut: one's own are picked from the 300 most lately changed, for the server cannot ask by author; give /v1/bugs an author when there are more
     fun list(s: Social, mine: Boolean): List<Bug> {
         val all = mutableListOf<Bug>()
         for (page in 0 until if (mine) 10 else 1) {
-            val res = s.call("GET", "/v1/bugs?page=$page", auth = false)
+            val res = s.call("GET", "/v1/bugs?page=$page", auth = s.state.value.signedIn)
             all += res.optJSONArray("bugs").rows().map(::Bug)
             if (all.size >= res.optInt("total")) break
         }
         return if (mine) all.filter { it.author == s.me() } else all
     }
 
-    fun one(s: Social, id: Int): Pair<Bug, List<BugAnswer>> = s.call("GET", "/v1/bugs/$id", auth = false).let { Bug(it.getJSONObject("bug")) to it.optJSONArray("comments").rows().map(::BugAnswer) }
+    fun one(s: Social, id: Int): Pair<Bug, List<BugAnswer>> = s.call("GET", "/v1/bugs/$id", auth = s.state.value.signedIn).let { Bug(it.getJSONObject("bug")) to it.optJSONArray("comments").rows().map(::BugAnswer) }
 
-    /** `log` only when the player agreed, and cleaned by Game.clean; its number, for the report's address. */
-    fun send(s: Social, title: String, body: String, log: String?): Int {
-        // checked here too, so that no log goes out with a report the server would turn down
-        if (title.trim().length < 4) throw SocialError("title_too_short", 0)
-        if (body.trim().length < 10) throw SocialError("body_too_short", 0)
-        val id = if (log.isNullOrBlank()) "" else sendLog(s, log)
-        return s.call("POST", "/v1/bugs", JSONObject().put("title", title.trim()).put("body", body.trim()).put("logId", id).put("version", "Android ${BuildConfig.VERSION_NAME}").put("os", "Android ${Build.VERSION.RELEASE} · ${Build.MODEL}")).getJSONObject("bug").getInt("id")
+    const val VERSION = "Android ${BuildConfig.VERSION_NAME}"
+
+    /** What a report says about the game and the phone; the server keeps these fields and no others. */
+    fun details(context: Context, p: Profile): JSONObject {
+        val (ram, screen) = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) } to context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).mode
+        return JSONObject().put("launcher", VERSION).put("game", p.version).put("loader", if (p.plain) "Vanilla" else p.loader.title)
+            .put("java", "25").put("memory", "${Weak.memory(p.weak, p.memory.takeIf { it > 0 } ?: Settings(context).memory)} MB")
+            .put("os", "Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
+            .put("cpu", if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE)
+            .put("gpu", listOf(gpu(), if (Driver.needed(context)) "Turnip" else "").filter { it.isNotEmpty() }.joinToString(", "))
+            .put("ram", "${kotlin.math.ceil(ram.totalMem / 1073741824.0).toInt()} GB").put("screen", "${screen.physicalWidth}×${screen.physicalHeight}")
+            .put("mods", JSONArray(if (p.plain) emptyList<String>() else Mods.list(p).filter { it.on }.map { "${it.name} ${it.version}".trim() }.take(400)))
+    }
+
+    /** The graphics chip's name, which Android only tells someone about to draw; empty when it would not. */
+    private fun gpu(): String {
+        val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        // the launcher's own drawing holds this display too, so it is never terminated here
+        if (!EGL14.eglInitialize(d, IntArray(2), 0, IntArray(2), 1)) return ""
+        val found = arrayOfNulls<EGLConfig>(1)
+        EGL14.eglChooseConfig(d, intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE), 0, found, 0, 1, IntArray(1), 0)
+        val config = found[0] ?: return ""
+        val surface = EGL14.eglCreatePbufferSurface(d, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        val gl = EGL14.eglCreateContext(d, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        try {
+            return if (EGL14.eglMakeCurrent(d, surface, surface, gl)) GLES20.glGetString(GLES20.GL_RENDERER).orEmpty() else ""
+        } finally {
+            EGL14.eglMakeCurrent(d, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            EGL14.eglDestroySurface(d, surface)
+            EGL14.eglDestroyContext(d, gl)
+        }
+    }
+
+    /** Leaves the log and the details on the server and gives the website's address, where the player writes the rest. */
+    fun start(s: Social, log: String, details: JSONObject): String {
+        val id = if (log.isBlank()) "" else sendLog(s, log)
+        val draft = try {
+            s.call("POST", "/v1/bugs/drafts", JSONObject().put("logId", id).put("details", details), auth = false).optString("id")
+        } catch (e: SocialError) {
+            "" // an older server, or one taking no reports: the page opens with the log alone
+        }
+        return "${s.server}/zgloszenia?nowe=1&wersja=${WebText.enc(VERSION)}" + (if (id.isEmpty()) "" else "&log=$id") + if (draft.isEmpty()) "" else "&szkic=$draft"
     }
 
     /** The end of the log, where the trouble is. */
