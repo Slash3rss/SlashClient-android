@@ -44,19 +44,20 @@ class EditorActivity : Activity() {
             .setPositiveButton(t("Gotowe", "Done"), null).show().window!!.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
 
     private fun menu(x: Float, y: Float) {
-        val items = arrayOf(t("Dodaj przycisk tutaj", "Add a button here"), t("Styl przycisków", "Button style"), t("Kolor przycisków", "Button colour"), t("Przezroczystość", "Opacity"), t("Przywróć układ domyślny", "Back to the default layout"), t("Gotowe", "Done"))
+        val items = arrayOf(t("Dodaj przycisk tutaj", "Add a button here"), t("Kształt przycisków", "Button shape"), t("Styl przycisków", "Button style"), t("Kolor przycisków", "Button colour"), t("Przezroczystość", "Opacity"), t("Przywróć układ domyślny", "Back to the default layout"), t("Gotowe", "Done"))
         AlertDialog.Builder(this).setItems(items) { _, i ->
             when (i) {
                 0 -> AlertDialog.Builder(this).setItems(keys.map { it.third }.toTypedArray()) { _, k ->
                     buttons.add(Button(keys[k].first, keys[k].second, x, y, 50f, keys[k].first == KeyEvent.KEYCODE_SHIFT_LEFT || keys[k].first == KeyEvent.KEYCODE_CTRL_LEFT))
                     changed()
                 }.show()
-                1 -> pick(t("Styl przycisków", "Button style"), ButtonStyle.entries, settings.style, { it.label }) { settings.style = it }
-                2 -> pick(t("Kolor przycisków", "Button colour"), ButtonColour.entries, settings.colour, { it.label }) { settings.colour = it }
-                3 -> pick(t("Przezroczystość", "Opacity"), listOf(20, 40, 60, 80, 100), settings.opacity, { "$it%" }) { settings.opacity = it }
-                4 -> AlertDialog.Builder(this).setMessage(t("Przywrócić układ domyślny? Twój zniknie.", "Go back to the default layout? Yours will be gone."))
+                1 -> pick(t("Kształt przycisków", "Button shape"), ButtonShape.entries, settings.shape, { it.label }) { settings.shape = it }
+                2 -> pick(t("Styl przycisków", "Button style"), ButtonStyle.entries, settings.style, { it.label }) { settings.style = it }
+                3 -> pick(t("Kolor przycisków", "Button colour"), ButtonColour.entries, settings.colour, { it.label }) { settings.colour = it }
+                4 -> pick(t("Przezroczystość", "Opacity"), listOf(20, 40, 60, 80, 100), settings.opacity, { "$it%" }) { settings.opacity = it }
+                5 -> AlertDialog.Builder(this).setMessage(t("Przywrócić układ domyślny? Twój zniknie.", "Go back to the default layout? Yours will be gone."))
                     .setPositiveButton(t("Przywróć", "Restore")) { _, _ -> buttons = Button.defaults().toMutableList(); changed() }.setNegativeButton(t("Anuluj", "Cancel"), null).show()
-                5 -> finish()
+                6 -> finish()
             }
         }.show()
     }

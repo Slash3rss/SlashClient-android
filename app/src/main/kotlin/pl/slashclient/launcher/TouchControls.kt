@@ -97,8 +97,14 @@ class Button(var code: Int, var label: String, var x: Float, var y: Float, var s
     }
 }
 
+enum class ButtonShape(private val pl: String, private val en: String) {
+    ROUND("Okrągłe", "Round"), ROUNDED("Zaokrąglone", "Rounded"), SQUARE("Kwadratowe", "Square");
+
+    val label get() = t(pl, en)
+}
+
 enum class ButtonStyle(private val pl: String, private val en: String) {
-    DARK("Ciemne", "Dark"), LIGHT("Jasne", "Light"), OUTLINE("Sam obrys", "Outline only"), COLOUR("Kolorowe", "Coloured"), BLOCK("Kwadratowe", "Square");
+    DARK("Ciemne", "Dark"), LIGHT("Jasne", "Light"), OUTLINE("Sam obrys", "Outline only"), COLOUR("Kolorowe", "Coloured");
 
     val label get() = t(pl, en)
 }
@@ -124,11 +130,14 @@ open class ButtonsView(context: Context) : View(context) {
         val dx = x - b.x * width
         val dy = y - b.y * height
         // the corners of a square button work too
-        return (if (settings.style == ButtonStyle.BLOCK) maxOf(abs(dx), abs(dy)) else hypot(dx, dy)) <= b.size * dp / 2
+        return (if (settings.shape == ButtonShape.ROUND) hypot(dx, dy) else maxOf(abs(dx), abs(dy))) <= b.size * dp / 2
     }
 
-    private fun shape(canvas: Canvas, x: Float, y: Float, r: Float, style: ButtonStyle) =
-        if (style == ButtonStyle.BLOCK) canvas.drawRect(x - r, y - r, x + r, y + r, paint) else canvas.drawCircle(x, y, r, paint)
+    private fun shape(canvas: Canvas, x: Float, y: Float, r: Float) = when (settings.shape) {
+        ButtonShape.ROUND -> canvas.drawCircle(x, y, r, paint)
+        ButtonShape.ROUNDED -> canvas.drawRoundRect(x - r, y - r, x + r, y + r, r * .4f, r * .4f, paint)
+        ButtonShape.SQUARE -> canvas.drawRect(x - r, y - r, x + r, y + r, paint)
+    }
 
     protected fun draw(canvas: Canvas, x: Float, y: Float, size: Float, label: String, on: Boolean, marked: Boolean = false) {
         val r = size * dp / 2
@@ -139,12 +148,12 @@ open class ButtonsView(context: Context) : View(context) {
         paint.color = if (on) colour else if (style == ButtonStyle.LIGHT) 0xFFFFFF else if (style == ButtonStyle.COLOUR) colour else 0x0A0D14
         // a pressed coloured button has nothing left to change but how solid it is
         paint.alpha = if (on && style == ButtonStyle.COLOUR) min(255, alpha + 80) else if (!on && style == ButtonStyle.OUTLINE) 0 else alpha * 3 / 4
-        shape(canvas, x, y, r, style)
+        shape(canvas, x, y, r)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = if (marked) 3 * dp else if (style == ButtonStyle.OUTLINE || style == ButtonStyle.BLOCK) 2 * dp else 1.2f * dp
+        paint.strokeWidth = if (marked) 3 * dp else if (style == ButtonStyle.OUTLINE) 2 * dp else 1.2f * dp
         paint.color = if (marked) 0xFACC15 else if (style == ButtonStyle.OUTLINE) colour else 0xFFFFFF
         paint.alpha = if (marked) 255 else if (style == ButtonStyle.OUTLINE) alpha else alpha / 2
-        shape(canvas, x, y, r - paint.strokeWidth / 2, style)
+        shape(canvas, x, y, r - paint.strokeWidth / 2)
         paint.style = Paint.Style.FILL
         paint.color = if (style == ButtonStyle.LIGHT && !on) 0x0A0D14 else 0xFFFFFF
         paint.alpha = min(255, alpha + 60)

@@ -1,7 +1,9 @@
-"""Makes the benchmark's world from any 26.3 world: python tools/benchmark-world.py <world folder> <out.zip>
+"""Makes the benchmark's world from any 26.x world: python tools/benchmark-world.py <world folder> <out.zip>
 Always the same place, morning and weather, no mobs and nothing that grows, so two phones draw the same."""
 import gzip, io, struct, sys, zipfile
 SEED, SPAWN = 1454633685517262572, [16, 75, 0]
+# the oldest version that has the benchmark: newer ones open its worlds, older ones refuse newer
+VERSION, NAME = 4903, b"26.2"
 
 def read(b):
     s = lambda f: struct.unpack('>' + f, b.read(struct.calcsize(f)))[0]
@@ -39,14 +41,18 @@ D = 'data/minecraft/'
 level = load('level.dat'); data = level['Data'][1]
 put(data, LevelName=b'SlashClient Benchmark', GameType=1, Time=0, LastPlayed=0, allowCommands=1)
 data.pop('singleplayer_uuid', None); data.pop('Player', None)
+data.pop('version_history', None); put(data['Version'][1], Id=VERSION, Name=NAME)
 put(data['spawn'][1], pos=SPAWN)
 rules = load(D + 'game_rules.dat')
-put(rules['data'][1], **{f'minecraft:{k}': 0 for k in ('advance_time', 'advance_weather', 'spawn_mobs', 'spawn_monsters', 'spawn_patrols', 'spawn_phantoms',
+# only these: a rule that a version does not know could stop it
+rules['data'] = (10, {f'minecraft:{k}': (1, 0) for k in ('advance_time', 'advance_weather', 'spawn_mobs', 'spawn_monsters', 'spawn_patrols', 'spawn_phantoms',
     'spawn_wandering_traders', 'random_tick_speed', 'respawn_radius', 'show_advancement_messages', 'spread_vines')})
 clocks = load(D + 'world_clocks.dat')
 for _, c in clocks['data'][1].values(): put(c, total_ticks=2000)
 weather = load(D + 'weather.dat'); put(weather['data'][1], raining=0, thundering=0, clear_weather_time=1000000, rain_time=0, thunder_time=0)
 gen = load(D + 'world_gen_settings.dat'); put(gen['data'][1], seed=SEED)
+put(data, DataVersion=VERSION)
+for d in (rules, clocks, weather, gen): put(d, DataVersion=VERSION)
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     for name, v in {'level.dat': level, D + 'game_rules.dat': rules, D + 'world_clocks.dat': clocks, D + 'weather.dat': weather, D + 'world_gen_settings.dat': gen}.items():
         z.writestr(zipfile.ZipInfo(name), write(v))

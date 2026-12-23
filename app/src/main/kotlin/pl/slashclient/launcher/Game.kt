@@ -48,6 +48,9 @@ class Settings(private val context: Context) {
     var vibration: Boolean
         get() = prefs.getBoolean("vibration", true)
         set(v) = prefs.edit().putBoolean("vibration", v).apply()
+    var shape: ButtonShape
+        get() = ButtonShape.entries.find { it.name == prefs.getString("buttonShape", null) } ?: ButtonShape.ROUND
+        set(v) = prefs.edit().putString("buttonShape", v.name).apply()
     var style: ButtonStyle
         get() = ButtonStyle.entries.find { it.name == prefs.getString("buttonStyle", null) } ?: ButtonStyle.DARK
         set(v) = prefs.edit().putString("buttonStyle", v.name).apply()
