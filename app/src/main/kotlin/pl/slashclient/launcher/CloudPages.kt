@@ -97,7 +97,7 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
             Column(Modifier.weight(1f)) {
                 Text(c.optString("name"), fontWeight = FontWeight.Bold)
                 Note(listOf("Minecraft ${c.optString("gameVersion")} ${loader(c)}", mb(c.optLong("size")), c.optString("device"), ago(c.optLong("updatedAt"))).filter { it.isNotBlank() }.joinToString(" · "))
-                if (!fits) Text(t("Ta gra nie działa na telefonie", "This game does not run on a phone"), color = Gold)
+                if (!fits) Text((if (c.optString("loader") == "fabric") Install.unsupported(c.optString("gameVersion"), versions) else null) ?: t("Na telefonie działają tylko profile z Fabric.", "Only Fabric profiles work on a phone."), color = Gold)
             }
             if (fits) Tool(Icon.IMPORT, t("Pobierz: ${c.optString("name")}", "Get: ${c.optString("name")}"), look.light) { fetch(c.getString("id")) }
             Tool(Icon.DELETE, t("Usuń z konta: ${c.optString("name")}", "Delete from the account: ${c.optString("name")}")) { drop = c }

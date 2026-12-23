@@ -35,6 +35,12 @@ public class Main {
         });
         // asked once, Java remembers it: a mod (MidnightLib) turns the desktop windows on, which Android does not have, and then no picture loads
         java.awt.GraphicsEnvironment.isHeadless();
+        // the same with the lookup below: on 1.20 Fabric's own class loader would be the first to look for it, and would not find it
+        try {
+            InetAddress.getByName("localhost");
+        } catch (UnknownHostException e) {
+            System.err.println("localhost: " + e);
+        }
         // the game shows its own error screens; what gets past them must reach the log
         Class.forName(System.getProperty("slash.main")).getMethod("main", String[].class).invoke(null, (Object) args);
     }

@@ -138,6 +138,10 @@ object Mods {
     fun versions(project: String, kind: Kind, games: List<String>): List<JSONObject> =
         JSONArray(ask("/project/$project/version?game_versions=${enc(JSONArray(games).toString())}&loaders=${enc(JSONArray(listOf(kind.loader)).toString())}")).objects()
 
+    /** The newest file for the newest of these games; `games` go from the newest too. */
+    fun forNewest(versions: List<JSONObject>, games: List<String>) =
+        versions.minByOrNull { v -> v.getJSONArray("game_versions").let { a -> (0 until a.length()).minOfOrNull { games.indexOf(a.getString(it)).let { i -> if (i < 0) games.size else i } } ?: games.size } }
+
     /** Downloads a version's main file into `to`, checked with its hash; returns the name it had. */
     fun download(version: JSONObject, to: File, end: String): String {
         val files = version.getJSONArray("files").objects().filter { it.getString("filename").endsWith(end) }

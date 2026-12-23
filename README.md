@@ -9,7 +9,7 @@ dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launch
 1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs`
 2. `bash tools/fetch-sources.sh`
 3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`)
-4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` – wersje gry są w `VERSIONS` na górze skryptu
+4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` (z `hud/build-all.sh` launchera na PC: `hud/build/bundle`)
 5. `./gradlew testDebugUnitTest assembleDebug -Pabi=arm64-v8a`
 
 Emulator: `bash tools/emulator-layer/build.sh <numer>` (brakujące rozszerzenie Vulkana), potem `bash tools/play.sh`
@@ -21,6 +21,9 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 ## Jak to działa
 
 - `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
+- starsze wersje (26.2–1.20.1): pliki i mod są w `tools/assets.mjs` (`VERSIONS`), a to, co zmienić w bibliotekach i opcjach, w tabeli `FIXES`;
+  gracz zobaczy je po ustawieniu `Install.OLDER = true`, gdy będą działać okno (GLFW) i OpenGL. Java 25 uruchamia je wszystkie
+- mod leży w `hud.zip` raz dla wszystkich wersji, a telefon składa z niego jar (`Install.putHud`); wersja bez zbudowanego jara startuje bez moda
 - `ProfilePack.kt` – profil w pliku `.mrpack`, wspólnym z launcherem na PC; `Crash.kt` – powód awarii z logu; `PlayTime.kt` – czas gry;
   `Storage.kt` – zajęte miejsce i nieużywane wersje gry
 - `GameActivity.kt` – gra w osobnym procesie `:game`, bo Javę da się w procesie uruchomić tylko raz
