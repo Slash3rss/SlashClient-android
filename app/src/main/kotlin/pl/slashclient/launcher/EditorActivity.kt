@@ -2,14 +2,17 @@ package pl.slashclient.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowInsets
+import kotlin.concurrent.thread
 import kotlin.math.hypot
 
-/** The on-screen buttons over an empty screen: drag to move, tap one to change it, tap elsewhere for the menu. */
+/** The on-screen buttons over a landscape from the game: drag to move, tap one to change it, tap elsewhere for the menu. */
 class EditorActivity : Activity() {
     private val settings by lazy { Settings(this) }
     private lateinit var buttons: MutableList<Button>
@@ -20,6 +23,10 @@ class EditorActivity : Activity() {
         buttons = Button.load(settings.buttons)
         view = Editor()
         setContentView(view)
+        thread {
+            val picture = Install.landscape(filesDir)?.let { BitmapFactory.decodeFile(it.path) } ?: return@thread
+            runOnUiThread { view.landscape = picture; view.invalidate() }
+        }
     }
 
     override fun onWindowFocusChanged(focused: Boolean) {
@@ -77,10 +84,12 @@ class EditorActivity : Activity() {
     }
 
     private inner class Editor : ButtonsView(this@EditorActivity) {
+        var landscape: Bitmap? = null
         private var dragged: Button? = null
         private var startX = 0f
         private var startY = 0f
         private var moved = false
+        private val smooth = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
         init {
             setBackgroundColor(0xFF24452F.toInt())
@@ -114,6 +123,16 @@ class EditorActivity : Activity() {
         }
 
         override fun onDraw(canvas: Canvas) {
+            landscape?.let { p ->
+                // fills the screen, cut where it does not fit
+                val k = maxOf(width / p.width.toFloat(), height / p.height.toFloat())
+                canvas.save()
+                canvas.translate((width - p.width * k) / 2, (height - p.height * k) / 2)
+                canvas.scale(k, k)
+                canvas.drawBitmap(p, 0f, 0f, smooth)
+                canvas.restore()
+                canvas.drawColor(0x40000000)
+            }
             paint.style = android.graphics.Paint.Style.FILL
             paint.color = 0xCCFFFFFF.toInt()
             paint.textSize = 15 * dp

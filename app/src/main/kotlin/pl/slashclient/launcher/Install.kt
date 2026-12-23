@@ -107,6 +107,12 @@ object Install {
             .map { (hash, bytes) -> "${hash.take(2)}/$hash".let { GameFile("$hash $bytes assets/objects/$it https://resources.download.minecraft.net/$it") } }.toList()
     }
 
+    /** The landscape from the game's own menu, out of the files a version downloaded; null before the first one. */
+    fun landscape(files: File): File? = File(shared(files), "assets/indexes").listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }.firstNotNullOfOrNull { index ->
+        JSONObject(index.readText()).getJSONObject("objects").optJSONObject("minecraft/textures/gui/title/background/panorama_0.png")?.getString("hash")
+            ?.let { File(shared(files), "assets/objects/${it.take(2)}/$it") }?.takeIf { it.exists() }
+    }
+
     @Synchronized
     fun fetchIndex(context: Context, profile: Profile) =
         missing(context.filesDir, profile, listed(context, profile.version).filter { it.isIndex() }).forEach { download(it, place(context.filesDir, profile, it.path)) {} }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -166,7 +167,8 @@ private fun Friend.dot() = when {
 
 @Composable
 internal fun MainActivity.PersonRow(p: Person, line: String, dot: Color? = null, unread: Int = 0, onClick: (() -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().clip(CircleShape).let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(vertical = 4.dp),
+    // no rounder than the picture, whose corners it would cut off
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(vertical = 4.dp),
     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
     Face(p, dot)
@@ -273,7 +275,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
     if (groups.isNotEmpty() || state.newGroups && state.friends.isNotEmpty()) Card {
         Heading(Icon.GROUP, t("Grupy", "Groups"))
         for (g in groups) Row(
-            Modifier.fillMaxWidth().clip(CircleShape).clickable(role = Role.Button) { openChat(g.id, true) }.padding(vertical = 4.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { openChat(g.id, true) }.padding(vertical = 4.dp),
             Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
         ) {
             Box(Modifier.size(40.dp).glass(10.dp, Well), Alignment.Center) { Icon(if (g.clan) Icon.CLAN else Icon.GROUP, look.light) }

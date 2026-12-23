@@ -153,6 +153,9 @@ object Mods {
         part.replace(File(profile.dir, "modrinth.json"))
     }
 
+    /** This version in place of the one the profile has now, if any. */
+    fun chosen(profile: Profile, project: String, version: JSONObject) = Update(added(profile).optString(project), project, version)
+
     fun projects(profile: Profile): Set<String> {
         val here = list(profile).map { it.id }.toSet() + listOf(Kind.PACKS, Kind.SHADERS, Kind.DATAPACKS).flatMap { k -> list(profile, k).map { it.key } }
         return added(profile).let { j -> j.keys().asSequence().filter { j.optString(it) in here }.toSet() }

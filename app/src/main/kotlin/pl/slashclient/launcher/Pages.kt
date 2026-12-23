@@ -17,18 +17,23 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -461,6 +466,19 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         Kind.MODPACKS -> t("Wczytaj paczkę z pliku", "Open a modpack file") to t("Plik .mrpack z telefonu", "A .mrpack file on the phone")
     }
     if (kind == Kind.MODPACKS || installed && place != null) Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
+    /** Without a version chosen by the player it is the newest one that fits. */
+    fun add(f: Found, version: org.json.JSONObject? = null) {
+        if (kind == Kind.MODPACKS) unpack { pack ->
+            val v = version ?: Mods.versions(f.project, kind, games).let { all ->
+                // authors also update their packs for older games, so the newest file is not always for the newest game
+                Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games)
+            } ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
+            Mods.download(v, pack, kind.end)
+        }
+        else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project, version?.let { Mods.chosen(place, f.project, it) }) }
+    }
+    var choosing by remember(place, kind) { mutableStateOf<Found?>(null) }
+    choosing?.let { f -> Versions(f, kind, games, { choosing = null }) { choosing = null; add(f, it) } }
     /** One project, with what adds it to the profile; `who` of the friends uses it. */
     @Composable
     fun Result(f: Found, who: String = "") {
@@ -472,16 +490,9 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                 if (who.isNotEmpty()) Text(t("Używają: ", "Used by: ") + who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (place == null) return@Row
+            if (!working) Tool(Icon.LIST, t("Wybierz wersję: ${f.title}", "Choose a version: ${f.title}")) { choosing = f }
             if (f.project in added) Icon(Icon.DONE, look.light)
-            else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) {
-                if (kind == Kind.MODPACKS) unpack { pack ->
-                    val all = Mods.versions(f.project, kind, games)
-                    // authors also update their packs for older games, so the newest file is not always for the newest game
-                    val v = Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games) ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
-                    Mods.download(v, pack, kind.end)
-                }
-                else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project) }
-            }
+            else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) { add(f) }
         }
     }
     // only while looking around: a search has its own answers
@@ -504,6 +515,36 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     remove?.let { m ->
         Dialog(t("Usunąć z profilu?", "Delete from the profile?"), m.name, t("Usuń", "Delete"), { remove = null; work(null, after = { round++ }) { m.file.deleteRecursively() } }, t("Anuluj", "Cancel"), { remove = null })
     }
+}
+
+/** Every version of a project that works with these versions of the game. */
+@Composable
+private fun Versions(f: Found, kind: Kind, games: List<String>, close: () -> Unit, pick: (org.json.JSONObject) -> Unit) {
+    var trouble by remember { mutableStateOf(false) }
+    val list by produceState<List<org.json.JSONObject>?>(null) {
+        try { value = withContext(Dispatchers.IO) { Mods.versions(f.project, kind, games) } } catch (e: java.io.IOException) { trouble = true }
+    }
+    AlertDialog(
+        close, containerColor = Panel, shape = RoundedCornerShape(16.dp),
+        title = { Text(t("Wersje: ${f.title}", "Versions: ${f.title}"), fontWeight = FontWeight.Bold) },
+        text = {
+            val all = list
+            if (trouble) Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet.", "Modrinth could not be reached. Check your connection."), color = Bad)
+            else if (all == null) Text(t("Wczytuję…", "Loading…"), color = Muted)
+            else if (all.isEmpty()) Text(t("Brak wersji dla Minecrafta ${games.joinToString()}.", "No version for Minecraft ${games.joinToString()}."), color = Muted)
+            else LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                items(all) { v ->
+                    val type = when (v.optString("version_type")) { "beta" -> " beta"; "alpha" -> " alpha"; else -> "" }
+                    val on = v.getJSONArray("game_versions").let { a -> (0 until a.length()).map(a::getString) }.filter { it in games }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { pick(v) }.padding(horizontal = 4.dp, vertical = 10.dp)) {
+                        Text(v.optString("version_number") + type, fontWeight = FontWeight.Bold)
+                        Text("Minecraft ${on.joinToString()} · ${v.optString("date_published").take(10)}", color = Muted, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text(t("Anuluj", "Cancel"), color = Muted) } },
+    )
 }
 
 // ---- skin
