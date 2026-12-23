@@ -223,7 +223,7 @@ index 58f1f740..148706bd 100644
        if (!screen->driver_name_is_inferred)
           mesa_loge("ZINK: failed to load "VK_LIBNAME);
 diff --git a/src/gallium/drivers/zink/zink_state.c b/src/gallium/drivers/zink/zink_state.c
-index 335cab06..8771dafc 100644
+index 335cab06..f9a325c9 100644
 --- a/src/gallium/drivers/zink/zink_state.c
 +++ b/src/gallium/drivers/zink/zink_state.c
 @@ -345,7 +345,8 @@ zink_create_blend_state(struct pipe_context *pctx,
@@ -236,7 +236,19 @@ index 335cab06..8771dafc 100644
        cso->logicop_enable = VK_TRUE;
        cso->logicop_func = logic_op(blend_state->logicop_func);
     }
-@@ -597,6 +598,11 @@ zink_create_rasterizer_state(struct pipe_context *pctx,
+@@ -519,6 +520,11 @@ zink_create_depth_stencil_alpha_state(struct pipe_context *pctx,
+    if (depth_stencil_alpha->depth_enabled) {
+       cso->hw_state.depth_test = VK_TRUE;
+       cso->hw_state.depth_compare_op = compare_op(depth_stencil_alpha->depth_func);
++   } else {
++      /* Mali-G57 heeds the compare op with the test off too, and the 0 left
++       * here means "never": such draws, blits to the window among them, vanish.
++       */
++      cso->hw_state.depth_compare_op = VK_COMPARE_OP_ALWAYS;
+    }
+ 
+    if (depth_stencil_alpha->depth_bounds_test) {
+@@ -597,6 +603,11 @@ zink_create_rasterizer_state(struct pipe_context *pctx,
        return NULL;
  
     state->base = *rs_state;
@@ -282,22 +294,68 @@ index 00000000..7e9b274f
 +  dependencies : [dep_thread, idep_mesautil, idep_xmlconfig, driver_zink, cc.find_library('nativewindow'), cc.find_library('log')],
 +)
 diff --git a/src/mesa/main/version.c b/src/mesa/main/version.c
-index c3809bcc..fe26c861 100644
+index c3809bcc..f9598887 100644
 --- a/src/mesa/main/version.c
 +++ b/src/mesa/main/version.c
-@@ -472,6 +472,13 @@ compute_version(const struct gl_extensions *extensions,
-    if (api == API_OPENGL_CORE && version < 31)
-       return 0;
+@@ -251,6 +251,13 @@ compute_version(const struct gl_extensions *extensions,
+ {
+    GLuint major, minor, version;
  
-+   /* Mali stops at 3.1, for want of depth clamping (3.2) and dual source
-+    * blending (3.3). The games use neither and all the rest of 3.3 is there,
-+    * but told anything less they would not even start.
++   /* What phones lack of 3.3: BC compressed textures (all of them), depth
++    * clamping, dual source blending and vertices in 2_10_10_10 (Mali).
++    * Minecraft 1.20.1 to 26.4 uses none of it, but told less than 3.3 it would
++    * not even start. The extensions stay unlisted, so a mod can still ask.
 +    */
-+   if (api == API_OPENGL_CORE && version < 33)
++   const bool phone = api == API_OPENGL_CORE;
++
+    const bool ver_1_4 = (extensions->ARB_shadow);
+    const bool ver_1_5 = ver_1_4;
+    const bool ver_2_0 = (ver_1_5 &&
+@@ -278,7 +285,7 @@ compute_version(const struct gl_extensions *extensions,
+                          extensions->ARB_shader_texture_lod &&
+                          extensions->ARB_texture_float &&
+                          extensions->ARB_texture_rg &&
+-                         extensions->ARB_texture_compression_rgtc &&
++                         (phone || extensions->ARB_texture_compression_rgtc) &&
+                          extensions->EXT_draw_buffers2 &&
+                          extensions->ARB_framebuffer_object &&
+                          extensions->EXT_framebuffer_sRGB &&
+@@ -299,7 +306,7 @@ compute_version(const struct gl_extensions *extensions,
+                          consts->Program[MESA_SHADER_VERTEX].MaxTextureImageUnits >= 16);
+    const bool ver_3_2 = (ver_3_1 &&
+                          consts->GLSLVersion >= 150 &&
+-                         extensions->ARB_depth_clamp &&
++                         (phone || extensions->ARB_depth_clamp) &&
+                          extensions->ARB_draw_elements_base_vertex &&
+                          extensions->ARB_fragment_coord_conventions &&
+                          extensions->EXT_provoking_vertex &&
+@@ -309,13 +316,13 @@ compute_version(const struct gl_extensions *extensions,
+                          extensions->EXT_vertex_array_bgra);
+    const bool ver_3_3 = (ver_3_2 &&
+                          consts->GLSLVersion >= 330 &&
+-                         extensions->ARB_blend_func_extended &&
++                         (phone || extensions->ARB_blend_func_extended) &&
+                          extensions->ARB_explicit_attrib_location &&
+                          extensions->ARB_instanced_arrays &&
+                          extensions->ARB_shader_bit_encoding &&
+                          extensions->ARB_texture_rgb10_a2ui &&
+                          extensions->ARB_timer_query &&
+-                         extensions->ARB_vertex_type_2_10_10_10_rev &&
++                         (phone || extensions->ARB_vertex_type_2_10_10_10_rev) &&
+                          extensions->EXT_texture_swizzle);
+    /* ARB_sampler_objects is always enabled in mesa */
+ 
+@@ -469,6 +476,11 @@ compute_version(const struct gl_extensions *extensions,
+ 
+    version = major * 10 + minor;
+ 
++   if (phone && version > 33 &&
++       !(extensions->ARB_texture_compression_rgtc && extensions->ARB_depth_clamp &&
++         extensions->ARB_blend_func_extended && extensions->ARB_vertex_type_2_10_10_10_rev))
 +      version = 33;
 +
-    return version;
- }
+    if (api == API_OPENGL_CORE && version < 31)
+       return 0;
  
 diff --git a/src/util/os_misc.c b/src/util/os_misc.c
 index 4b791663..f4bc4b86 100644

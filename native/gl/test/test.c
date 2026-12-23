@@ -178,6 +178,15 @@ int main(int argc, char** argv) {
         ring = MapBufferRange(GL_COPY_READ_BUFFER, 0, 1 << 20, 0x40 | 0x80 | GL_MAP_WRITE_BIT);
         CHECK(ring, "buffer that stays mapped");
     }
+    // Mali drew nothing with the depth test off, neither here nor when copying to the window
+    Disable(GL_DEPTH_TEST);
+    for (int i = 0; i < 2; i++) {
+        unsigned char off[4];
+        BindFramebuffer(GL_FRAMEBUFFER, i ? 0 : fbo[0]); Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        DrawArraysInstanced(GL_TRIANGLES, 0, 3, 2); pixel(20, 60, off);
+        CHECK(SAME(off, 0, 255, 255), "no depth test, %s %d %d %d", i ? "window" : "texture", off[0], off[1], off[2]);
+    }
+    BindFramebuffer(GL_FRAMEBUFFER, fbo[0]); Enable(GL_DEPTH_TEST);
     // both are missing on Mali: they may do nothing, but must not end the game
     PolygonMode(GL_FRONT_AND_BACK, LINE); Enable(0x0BF2 /* COLOR_LOGIC_OP */); LogicOp(0x150B /* OR_REVERSE */);
     DrawArraysInstanced(GL_TRIANGLES, 0, 3, 2); Finish();
