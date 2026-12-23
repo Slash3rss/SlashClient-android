@@ -119,6 +119,8 @@ static struct {
 
 static bool loadGl() {
     if (gl.error) return true;
+    // the shaders it has once translated for this phone, so that the next start is quicker
+    if (const char* cache = getenv("TMPDIR")) setenv("MESA_SHADER_CACHE_DIR", (std::string(cache) + "/opengl").c_str(), 0);
     void* lib = dlopen("libslashgl.so", RTLD_NOW);
     if (!lib) return LOG("no OpenGL: %s", dlerror()), false;
     bool all = true;
