@@ -231,6 +231,7 @@ object Benchmark {
             c.readTimeout = 20_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("User-Agent", "SlashClient-Android/${BuildConfig.VERSION_NAME}")
             c.outputStream.use { it.write(payload(j, phone(context, j)).toString().toByteArray()) }
             return when (c.responseCode) {
                 404, 503 -> null
