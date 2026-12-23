@@ -23,6 +23,10 @@ class Settings(private val context: Context) {
     var seasonal: Boolean
         get() = prefs.getBoolean("seasonal", true)
         set(v) = prefs.edit().putBoolean("seasonal", v).apply()
+    /** The line with temperatures over the game. */
+    var heat: Boolean
+        get() = prefs.getBoolean("heat", false)
+        set(v) = prefs.edit().putBoolean("heat", v).apply()
     /** Whether a newer launcher downloads on its own. */
     var updates: Boolean
         get() = prefs.getBoolean("updates", true)

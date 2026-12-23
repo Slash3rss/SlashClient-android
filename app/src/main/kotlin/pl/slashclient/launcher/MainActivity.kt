@@ -716,6 +716,14 @@ class MainActivity : ComponentActivity() {
             if (Game.running(this@MainActivity)) message = t("Najpierw wyjdź z gry.", "Leave the game first.") else { fps = it; s.fps = it }
         }
         Choice(Icon.SCREEN, t("Rozdzielczość gry", "Game resolution"), t("Mniejsza daje więcej FPS na słabszym telefonie.", "A lower one gives more FPS on a slower phone."), listOf(100, 85, 75, 60, 50).map { it to "$it%" }, resolution) { resolution = it; s.resolution = it }
+        Card {
+            var heat by remember { mutableStateOf(s.heat) }
+            Heading(Icon.FPS, t("Temperatura w grze", "Temperature in the game"))
+            Toggle(t("Pokazuj na górze ekranu", "Show at the top of the screen"), heat) { heat = it; s.heat = it }
+            val now by androidx.compose.runtime.produceState("") { while (true) { value = withContext(Dispatchers.IO) { Heat.read(this@MainActivity).text() }; kotlinx.coroutines.delay(5_000) } }
+            Text(t("Teraz: ", "Now: ") + now, color = Muted, fontSize = 13.sp)
+            if (checkSelfPermission(Heat.PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) Text(t("Temperaturę procesora i grafiki Android pokaże dopiero po zezwoleniu nadanym z komputera.", "Android shows the temperature of the processor and the graphics only after a permission given from a computer."), color = Muted, fontSize = 13.sp)
+        }
         Choice(Icon.MEMORY, t("Pamięć dla gry", "Memory for the game"), t("Zbyt duża sprawi, że Android zamknie grę w tle.", "Too much makes Android close the game in the background."), listOf(1536 to "1,5 GB", 2048 to "2 GB", 3072 to "3 GB", 4096 to "4 GB"), memory) { memory = it; s.memory = it }
         Card {
             Heading(Icon.LOOK, t("Czułość rozglądania: $turn%", "Look sensitivity: $turn%"))

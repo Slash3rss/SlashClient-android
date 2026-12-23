@@ -414,21 +414,15 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         Kind.MODPACKS -> t("Wczytaj paczkę z pliku", "Open a modpack file") to t("Plik .mrpack z telefonu", "A .mrpack file on the phone")
     }
     Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
-    Card {
-        Heading(Icon.SEARCH, t("Szukaj na Modrinth", "Search on Modrinth"))
-        Field(query, t("Nazwa", "Name"), onDone = { pages = 1; asked = query }) { query = it }
-        val list = found
-        when {
-            trouble -> Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet i szukaj jeszcze raz.", "Modrinth could not be reached. Check your connection and search again."), color = Bad)
-            list == null -> Text(t("Szukam…", "Searching…"), color = Muted)
-            list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta ${games.joinToString()}.", "Nothing found for Minecraft ${games.joinToString()}."), color = Muted)
-        }
-        if (working) Text(t("Pobieranie…", "Downloading…") + progress, color = look.light)
-        for (f in list.orEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    /** One project, with what adds it to the profile; `who` of the friends uses it. */
+    @Composable
+    fun Result(f: Found, who: String = "") {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Remote(f.icon, Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {
                 Text(f.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(f.text, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (who.isNotEmpty()) Text(t("Używają: ", "Used by: ") + who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (f.project in added) Icon(Icon.DONE, look.light)
             else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) {
@@ -440,6 +434,22 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                 else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, profile, kind, f.project) }
             }
         }
+    }
+    // only while looking around: a search has its own answers
+    val liked = popular(Popular::content).filter { it.type == kind.type }
+    val named by produceState(emptyList<Found>(), liked.map { it.key }) { value = withContext(Dispatchers.IO) { try { Mods.named(liked.map { it.key }) } catch (e: java.io.IOException) { emptyList() } } }
+    if (asked.isBlank()) PopularCard(named) { f -> liked.firstOrNull { it.key == f.project }?.let { Result(f, it.who) } }
+    Card {
+        Heading(Icon.SEARCH, t("Szukaj na Modrinth", "Search on Modrinth"))
+        Field(query, t("Nazwa", "Name"), onDone = { pages = 1; asked = query }) { query = it }
+        val list = found
+        when {
+            trouble -> Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet i szukaj jeszcze raz.", "Modrinth could not be reached. Check your connection and search again."), color = Bad)
+            list == null -> Text(t("Szukam…", "Searching…"), color = Muted)
+            list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta ${games.joinToString()}.", "Nothing found for Minecraft ${games.joinToString()}."), color = Muted)
+        }
+        if (working) Text(t("Pobieranie…", "Downloading…") + progress, color = look.light)
+        for (f in list.orEmpty()) Result(f)
         if (list != null && list.size >= pages * 20 - 1) Item(Icon.DOWN, t("Pokaż więcej", "Show more"), "") { pages++ }
     }
     remove?.let { m ->

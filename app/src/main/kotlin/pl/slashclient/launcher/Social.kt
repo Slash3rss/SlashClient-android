@@ -541,6 +541,16 @@ class Social(val server: String, private val device: String, private val client:
         val m = open(call("POST", "/v1/invites/$id", JSONObject().put("server", server)).getJSONObject("message"), false)
         chat(id) { put(it, listOf(m)) }
     }
+    /** The conversation's pictures before a message, or the newest ones. */
+    fun media(id: String, group: Boolean, before: Long?): Media {
+        val res = call("GET", (if (group) "/v1/groups/$id/media" else "/v1/messages/$id/media") + (before?.let { "?before=$it" } ?: ""))
+        return Media(openAll(res.getJSONArray("media").objects(), group), res.optBoolean("more"), res.optBoolean("moderator"))
+    }
+    /** Doors to friends' worlds for a game started from here; kept as long as the launcher, as the game connects later. */
+    private val doors by lazy { Lan(server, ::token, {}, { reason -> android.util.Log.i("SlashClient", "lan: $reason") }) }
+    /** The address for the game that leads to the world a friend opened to LAN. */
+    fun friendsWorld(id: String) = "127.0.0.1:${doors.join(id)}"
+
     /** Only the picture: the message stays and says it is gone. */
     fun deletePicture(c: Chat, m: Message) { call("DELETE", "${path(c)}/${m.id}/image") }
     /** `character`: one Minecraft account's own badge in the game. The answer has only what changed. */

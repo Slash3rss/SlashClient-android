@@ -112,6 +112,13 @@ object Mods {
             .map { Found(it.getString("project_id"), it.getString("title"), it.optString("description"), it.optString("author"), it.optString("icon_url"), it.optLong("downloads")) }
     }
 
+    /** What these projects are, for the ones that friends use; in the order asked. */
+    fun named(projects: List<String>): List<Found> {
+        if (projects.isEmpty()) return emptyList()
+        val all = JSONArray(ask("/projects?ids=${enc(JSONArray(projects).toString())}")).objects().associateBy { it.getString("id") }
+        return projects.mapNotNull(all::get).map { Found(it.getString("id"), it.getString("title"), it.optString("description"), "", it.text("icon_url"), it.optLong("downloads")) }
+    }
+
     /** Modrinth projects added from here: project -> the mod's id or the pack's file name. */
     private fun added(profile: Profile) = try {
         JSONObject(File(profile.dir, "modrinth.json").readText())
