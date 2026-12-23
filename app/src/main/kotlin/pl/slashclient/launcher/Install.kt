@@ -53,8 +53,8 @@ object Install {
 
     val state = MutableStateFlow<State>(State.Idle)
 
-    /** The oldest version that works here so far; those before it want OpenGL, and until ours is ready nobody is offered them. */
-    const val OLDEST = "26.2"
+    /** The oldest version that works here; those before it want other libraries. */
+    const val OLDEST = "1.20.1"
 
     fun older(version: String) = versionOrder.compare(version, OLDEST) < 0
 

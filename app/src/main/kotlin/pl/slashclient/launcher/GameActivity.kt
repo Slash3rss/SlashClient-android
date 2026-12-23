@@ -74,6 +74,7 @@ class GameActivity : SDLActivity() {
         val benchmark = byMod || quick.lastOrNull() == Benchmark.WORLD
         if (benchmark) Options.lend(settings.optionsFile(), if (byMod) Benchmark.BY_MOD_OPTIONS else Benchmark.OPTIONS)
         Game.firstHud(Install.gameDir(this))
+        Game.mendFabric(Install.gameDir(this))
         val net = getSystemService(ConnectivityManager::class.java)
         writeDns(net.getLinkProperties(net.activeNetwork))
         net.registerDefaultNetworkCallback(network)

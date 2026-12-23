@@ -108,5 +108,7 @@ add_library(slashgame SHARED game.cpp)
 
 add_library(slashvulkan SHARED vulkan.cpp)
 target_link_libraries(slashvulkan dl log)
+add_library(slashdriver SHARED driver.cpp)
+target_link_libraries(slashdriver dl log)
 target_include_directories(slashgame PRIVATE jdk)
 target_link_libraries(slashgame log dl)

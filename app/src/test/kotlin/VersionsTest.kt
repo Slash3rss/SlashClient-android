@@ -23,11 +23,30 @@ class VersionsTest {
 
     @Test
     fun olderVersionsAreToldApart() {
-        assertEquals(listOf("1.21.11", "25w14a"), (now + listOf("26.2", "1.21.11", "26.10", "25w14a")).filter(Install::older))
+        assertEquals(listOf("1.19.4", "1.20"), (now + listOf("26.2", "1.21.11", "1.20.1", "1.19.4", "1.20", "26.10")).filter(Install::older))
         assertNull(Install.unsupported("26.3", now))
-        assertTrue(listOf("1.21.4", "26.4.1").all { it in Install.unsupported("1.21.4", now)!! })
-        assertTrue(Install.unsupported("1.21.4", now) != Install.unsupported("27.1", now)!!.replace("27.1", "1.21.4"))
+        assertTrue(listOf("1.19.4", "26.4.1").all { it in Install.unsupported("1.19.4", now)!! })
+        assertTrue(Install.unsupported("1.19.4", now) != Install.unsupported("27.1", now)!!.replace("27.1", "1.19.4"))
         assertEquals(mapOf("26" to listOf("26.2", "26.1.2"), "1.21" to listOf("1.21.11", "1.21.1"), "1.20" to listOf("1.20.1")), Install.lines(listOf("26.2", "26.1.2", "1.21.11", "1.21.1", "1.20.1")))
+    }
+
+    @Test
+    fun brokenFabricCopiesGoAndWholeOnesStay() {
+        val dir = folder.newFolder()
+        val mod = java.io.File(dir, "mods/a.jar").apply { parentFile!!.mkdirs(); writeText("the player's") }
+        val good = java.io.File(dir, ".fabric/processedMods/a.jar").apply { parentFile!!.mkdirs() }
+        ZipOutputStream(good.outputStream()).use { it.putNextEntry(ZipEntry("a")); it.closeEntry() }
+        Game.mendFabric(dir)
+        assertTrue(good.exists())
+        java.io.File(dir, ".fabric/remappedJars/client.jar").apply { parentFile!!.mkdirs(); writeText("") }
+        Game.mendFabric(dir)
+        assertTrue(!java.io.File(dir, ".fabric").exists() && mod.exists())
+        Game.mendFabric(folder.newFolder())
+    }
+
+    @Test
+    fun benchmarkWorldFitsTheGame() {
+        assertEquals(listOf("benchmark-old.zip", "benchmark-old.zip", "benchmark.zip", "benchmark.zip"), listOf("1.20.1", "1.21.11", "26.1.2", "26.4.1").map(Benchmark::template))
     }
 
     @Test

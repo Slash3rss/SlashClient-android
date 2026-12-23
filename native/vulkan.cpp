@@ -14,18 +14,8 @@
 #include <unordered_map>
 #include <vector>
 #include <vulkan/vulkan.h>
+#include "driver.h"
 
-// Android's Vulkan. On Adreno phones whose own driver is too old for the game (Driver.kt decides) it gets Mesa's
-// Turnip to draw with, which libadrenotools slips in for this process alone.
-static void* openVulkan() {
-    if (const char* libs = getenv("SLASH_DRIVER")) {
-        auto open = (void* (*)(int, int, const char*, const char*, const char*, const char*, const char*, void**))dlsym(dlopen("libadrenotools.so", RTLD_NOW), "adrenotools_open_libvulkan");
-        void* own = open ? open(RTLD_NOW, 1 /* ADRENOTOOLS_DRIVER_CUSTOM */, nullptr, libs, libs, "libvulkan_freedreno.so", nullptr, nullptr) : nullptr;
-        __android_log_print(ANDROID_LOG_INFO, "SlashGame", "Vulkan: our own Adreno driver %s", own ? "opened" : dlerror());
-        if (own) return own;
-    }
-    return dlopen("libvulkan.so", RTLD_NOW);
-}
 static PFN_vkGetInstanceProcAddr realInstance() {
     static auto f = (PFN_vkGetInstanceProcAddr)dlsym(openVulkan(), "vkGetInstanceProcAddr");
     return f;
@@ -116,6 +106,8 @@ extern "C" JNIEXPORT jintArray JNICALL Java_pl_slashclient_launcher_Game_frames(
     env->SetIntArrayRegion(out, 0, (jsize)frames.size(), frames.data());
     return out;
 }
+/** The older versions draw with OpenGL, whose pictures do not pass here: libglfw.so tells of each. */
+extern "C" void slashFrame() { countFrame(); }
 static VKAPI_ATTR VkResult VKAPI_CALL finePresent(VkQueue q, const VkPresentInfoKHR* info) {
     countFrame();
     return fine(present(q, info));

@@ -718,6 +718,9 @@ API void glfwSwapBuffers(GLFWwindow* w) {
     drawOn(w, surfaceNow(w));
     static bool phone = !strcmp(SDL_GetCurrentVideoDriver(), "android"); // the tests run without a screen
     if (w->surface || !phone) gl.swap(w->context);
+    static void* counter = phone ? dlopen("libslashvulkan.so", RTLD_NOW) : nullptr;
+    static auto counted = counter ? (void (*)())dlsym(counter, "slashFrame") : nullptr;
+    if (counted) counted(); // for the benchmark
 }
 API void glfwSwapInterval(int interval) {
     if (!current) return fail(NO_CURRENT_CONTEXT, "No OpenGL context is current");

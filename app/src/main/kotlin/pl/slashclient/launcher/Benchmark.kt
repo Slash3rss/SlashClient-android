@@ -64,7 +64,10 @@ object Benchmark {
     }
 
     /** Its land is made in the first run and stays for the next ones. */
-    fun fresh(profile: Profile) = !File(world(profile), "dimensions/minecraft/overworld/region").exists()
+    fun fresh(profile: Profile) = listOf("region", "dimensions/minecraft/overworld/region").none { File(world(profile), it).exists() }
+
+    /** The same land twice: 26.1 keeps worlds in other files, and a game never opens one from a newer version. */
+    fun template(version: String) = if (Install.versionOrder.compare(version, "26.1") < 0) "benchmark-old.zip" else "benchmark.zip"
 
     fun prepare(context: Context, profile: Profile) {
         makeWay(profile)
@@ -78,7 +81,7 @@ object Benchmark {
         mark.writeText(profile.version)
         // back to the start: the player stands where the world begins
         for (name in listOf("players", "playerdata")) File(dir, name).deleteRecursively()
-        context.assets.open("benchmark.zip").use { unzip(it, dir) }
+        context.assets.open(template(profile.version)).use { unzip(it, dir) }
     }
 
     /** Frames took so many microseconds each. The average, and the average of the slowest hundredth: what is felt as stutter. */

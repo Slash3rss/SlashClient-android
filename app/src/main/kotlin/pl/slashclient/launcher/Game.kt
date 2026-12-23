@@ -11,6 +11,7 @@ import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
 
@@ -153,10 +154,20 @@ object Game {
     /** Before the mod's first start: its keyboard and clicks modules make no sense on a phone and sit under our buttons. */
     fun firstHud(dir: File) {
         val file = File(dir, "config/slashclient-hud.json")
-        if (file.exists()) return
+        if (file.length() > 0) return // empty: the phone went off before it was on the disk
         file.parentFile!!.mkdirs()
         fun off(ay: Double, dy: Int) = JSONObject().put("enabled", false).put("ax", 0.0).put("ay", ay).put("dx", 2).put("dy", dy).put("scale", 1.0)
         file.writeText(JSONObject().put("modules", JSONObject().put("keystrokes", off(.5, 20)).put("cps", off(.0, 32))).toString())
+    }
+
+    /**
+     * Fabric keeps its own copies of the game and the mods, and never looks whether they are whole. After a phone that went off
+     * during the first start the game would not start again, so with a broken copy all go and Fabric makes them anew.
+     */
+    fun mendFabric(dir: File) {
+        val copies = File(dir, ".fabric")
+        fun whole(jar: File) = try { ZipFile(jar).use { true } } catch (e: IOException) { false }
+        if (copies.walk().any { it.isFile && it.extension == "jar" && !whole(it) }) copies.deleteRecursively()
     }
 
     fun running(context: Context) = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName.endsWith(":game") }
