@@ -31,7 +31,9 @@ fun t(pl: String, en: String) = if (language.ifEmpty { Locale.getDefault().langu
 class SlashApp : android.app.Application() {
     override fun onCreate() {
         super.onCreate()
-        language = Settings(this).language
+        val settings = Settings(this)
+        language = settings.language
+        calm = settings.calm
     }
 }
 

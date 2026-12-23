@@ -28,6 +28,10 @@ class Settings(private val context: Context) {
     var heat: Boolean
         get() = prefs.getBoolean("heat", false)
         set(v) = prefs.edit().putBoolean("heat", v).apply()
+    /** Fewer animations in the launcher. */
+    var calm: Boolean
+        get() = prefs.getBoolean("calm", false)
+        set(v) = prefs.edit().putBoolean("calm", v).apply()
     /** "pl", "en", or empty for the language of the phone. */
     var language: String
         get() = prefs.getString("language", "")!!

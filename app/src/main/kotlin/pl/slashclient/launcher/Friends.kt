@@ -296,6 +296,8 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
     }
     communities?.let { c -> Item(Icon.COMMUNITY, t("Społeczności", "Communities") + (state.badges["communities"]?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), c.list.joinToString { it.name }.ifEmpty { t("Duże czaty na wspólny temat", "Big chats about one thing") }) { screen = MainActivity.Screen.COMMUNITIES } }
     clans?.let { c -> Item(Icon.CLAN, t("Klan", "Clan") + if (c.invites.isEmpty()) "" else " (${c.invites.size})", c.clan?.let { "[${it.tag}] ${it.name}" } ?: t("Załóż klan albo przyjmij zaproszenie", "Start a clan or accept an invitation")) { screen = MainActivity.Screen.CLAN } }
+    val invites = answerTo(state.rewards) { s.call("GET", "/v1/referrals") }
+    if (invites.value?.optBoolean("enabled") == true) Item(Icon.GIFT, t("Poleć SlashClient", "Recommend SlashClient"), t("Twój kod i link; gdy znajomy pogra, oboje dostaniecie Iskry", "Your code and link; once a friend has played, you both get Sparks")) { straight(MainActivity.Screen.REWARDS) }
     if (state.outgoing.isNotEmpty()) Card {
         Heading(Icon.INVITE, t("Wysłane zaproszenia", "Invitations sent"))
         for (p in state.outgoing) PersonRow(p, "@${p.handle}") { Tool(Icon.CLOSE, t("Cofnij: ${p.name}", "Take back: ${p.name}")) { talk { it.decline(p) } } }
@@ -389,7 +391,7 @@ internal fun MainActivity.ChatPage() {
         val list = rememberLazyListState()
         val messages = open?.messages.orEmpty().asReversed()
         val newest = messages.firstOrNull()
-        LaunchedEffect(newest?.id) { if (newest != null && (list.firstVisibleItemIndex < 3 || newest.from == state.me?.id)) list.animateScrollToItem(0) }
+        LaunchedEffect(newest?.id) { if (newest != null && (list.firstVisibleItemIndex < 3 || newest.from == state.me?.id)) if (calm) list.scrollToItem(0) else list.animateScrollToItem(0) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
             itemsIndexed(messages, { _, m -> m.id }) { i, m ->
                 val role = clan?.clan?.takeIf { it.chat == id }?.members?.find { it.optString("id") == m.from }?.optString("role")

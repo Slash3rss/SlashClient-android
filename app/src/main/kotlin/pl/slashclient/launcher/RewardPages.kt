@@ -42,12 +42,13 @@ internal fun MainActivity.RewardsPage() = Page(player?.name ?: t("Osiągnięcia"
     // two things only some servers have: without them their tabs do not show
     val challenges = answerTo(state.rewards, who) { if (who == null) s.call("GET", "/v1/challenges") else JSONObject() }
     val invites = answerTo(state.rewards, who) { if (who == null) s.call("GET", "/v1/referrals") else JSONObject() }
-    var part by remember { mutableStateOf(RewardTab.LIST) }
+    var part by remember { mutableStateOf(if (straightIn) RewardTab.INVITES else RewardTab.LIST).also { straightIn = false } }
     if (who == null) Unseen(s, state.rewards)
+    if (who == null && "shop" !in state.off) Item(Icon.SHOP, t("Sklep", "Shop"), t("Kosmetyki za zebrane Iskry", "Cosmetics for the Sparks you collected")) { straight(MainActivity.Screen.COSMETICS) }
     Chips(
         listOfNotNull(
             RewardTab.LIST to t("Osiągnięcia", "Achievements"), (RewardTab.CHALLENGES to t("Wyzwania", "Challenges")).takeIf { challenges.value?.optBoolean("enabled") == true },
-            (RewardTab.INVITES to t("Zaproś", "Invite")).takeIf { invites.value?.optBoolean("enabled") == true }, (RewardTab.PROFILE to t("Profil gracza", "Player's profile")).takeIf { "profiles" !in state.off },
+            (RewardTab.INVITES to t("Poleć", "Recommend")).takeIf { invites.value?.optBoolean("enabled") == true }, (RewardTab.PROFILE to t("Profil gracza", "Player's profile")).takeIf { "profiles" !in state.off },
         ), part,
     ) { part = it }
     when (part) {

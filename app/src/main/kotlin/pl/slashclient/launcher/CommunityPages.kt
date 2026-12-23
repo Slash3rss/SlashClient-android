@@ -214,7 +214,7 @@ private fun MainActivity.ChannelPage(s: Social, c: Community, ch: Channel?, limi
         if (there && at >= 0) list.scrollToItem(at) else message = t("Tej wiadomości już tu nie ma albo jest bardzo stara.", "This message is gone or very old.")
     }
     val newest = posts.firstOrNull()
-    LaunchedEffect(newest?.id) { if (newest != null && (list.firstVisibleItemIndex < 3 || newest.from == me?.id)) list.animateScrollToItem(0) }
+    LaunchedEffect(newest?.id) { if (newest != null && (list.firstVisibleItemIndex < 3 || newest.from == me?.id)) if (calm) list.scrollToItem(0) else list.animateScrollToItem(0) }
     val muted = maxOf(c.mutedUntil, now?.mutedUntil ?: 0).takeIf { it > clock }
     fun change(p: Post, method: String, what: String, body: JSONObject? = null, done: String? = null) = talk(done) { it.communities.change(p, method, what, body) }
     fun react(p: Post, emoji: String) { if (muted == null) change(p, "POST", "/reactions", JSONObject().put("emoji", emoji).put("on", p.reactions.none { it.me && it.emoji == emoji })) }

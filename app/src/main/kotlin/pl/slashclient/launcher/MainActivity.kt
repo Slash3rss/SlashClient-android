@@ -128,6 +128,9 @@ class MainActivity : ComponentActivity() {
     internal var chat by mutableStateOf<Pair<String, Boolean>?>(null)
     /** Whose achievements and profile are on screen; null for the player's own. */
     internal var player by mutableStateOf<Person?>(null)
+    /** The next page opens on its shop or invites, not on its first part. */
+    internal var straightIn = false
+    internal fun straight(to: Screen) { player = null; straightIn = true; screen = to }
     /** The community on screen and its channel. */
     internal var room by mutableStateOf<Pair<String, String>?>(null)
     /** The player tapped Play and waits: the game starts by itself after the download. */
@@ -769,6 +772,7 @@ class MainActivity : ComponentActivity() {
         Card {
             Heading(Icon.PALETTE, t("Wygląd", "Look"))
             Toggle(t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), seasonal) { seasonal = it; s.seasonal = it; dress() }
+            Toggle(t("Ogranicz animacje (dla słabszych telefonów)", "Fewer animations (for slower phones)"), calm) { calm = it; s.calm = it }
         }
         Choice(Icon.WEB, t("Język launchera", "Launcher language"), t("Język gry zmienisz w opcjach Minecrafta.", "The game's language is in Minecraft's own options."), listOf("" to t("Jak w telefonie", "Same as the phone"), "pl" to "Polski", "en" to "English"), s.language) {
             // made anew like for the size below, so no text stays in the old language

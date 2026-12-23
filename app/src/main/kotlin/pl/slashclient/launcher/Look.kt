@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -187,7 +188,7 @@ private class Star(val x: Float, val y: Float, val size: Float, val phase: Float
 fun Sky(look: Look) {
     val stars = remember { Random(7).let { r -> List(70) { Star(r.nextFloat(), r.nextFloat(), .5f + r.nextFloat() * 1.3f, r.nextFloat(), .3f + r.nextFloat() * .7f) } } }
     var time by remember { mutableFloatStateOf(0f) }
-    val still = LocalContext.current.let { remember { noAnimations(it) } }
+    val still = calm || LocalContext.current.let { remember { noAnimations(it) } }
     // stops by itself while the launcher is not on screen
     if (!still) LaunchedEffect(Unit) { while (true) withFrameNanos { time = it / 1_000_000 % 3_600_000 / 1000f } }
     Canvas(Modifier.fillMaxSize().background(Back)) {
@@ -216,7 +217,7 @@ private val bulbs = listOf(Color(0xFFEF4444), Color(0xFFFACC15), Color(0xFF22C55
 @Composable
 fun Lights(modifier: Modifier) {
     var time by remember { mutableFloatStateOf(0f) }
-    val still = LocalContext.current.let { remember { noAnimations(it) } }
+    val still = calm || LocalContext.current.let { remember { noAnimations(it) } }
     if (!still) LaunchedEffect(Unit) { while (true) withFrameNanos { time = it / 1_000_000 % 3_600_000 / 1000f } }
     Canvas(modifier) {
         val swags = (size.width / 190.dp.toPx()).toInt().coerceAtLeast(2)
@@ -236,6 +237,9 @@ fun Lights(modifier: Modifier) {
         }
     }
 }
+
+/** "Ogranicz animacje" in the settings: nothing in the launcher moves by itself. */
+internal var calm by mutableStateOf(false)
 
 /** The player turned animations off in Android's settings. */
 private fun noAnimations(context: Context) = Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

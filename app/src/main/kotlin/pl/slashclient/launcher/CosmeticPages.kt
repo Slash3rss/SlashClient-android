@@ -83,7 +83,7 @@ internal fun MainActivity.CosmeticsPage() = Page(t("Kosmetyki", "Cosmetics")) {
     val shopOpen = "shop" !in state.off
     val got = answerTo(state.me?.id, state.rewards, shopOpen) { Catalog(s.call("GET", "/v1/cosmetics")) to s.call("GET", "/v1/me") }
     val (all, me) = got.value ?: return@Page Waiting(got)
-    var shelf by remember { mutableStateOf(Shelf.ITEMS) }
+    var shelf by remember { mutableStateOf(if (straightIn && shopOpen) Shelf.SHOP else Shelf.ITEMS).also { straightIn = false } }
     var slot by remember { mutableStateOf("cape") }
     var mine by remember { mutableStateOf(false) }
     var character by remember { mutableStateOf("") }
