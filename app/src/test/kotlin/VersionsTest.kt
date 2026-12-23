@@ -27,7 +27,6 @@ class VersionsTest {
         assertNull(Install.unsupported("26.3", now))
         assertTrue(listOf("1.19.4", "26.4.1").all { it in Install.unsupported("1.19.4", now)!! })
         assertTrue(Install.unsupported("0.9", now) != Install.unsupported("27.1", now)!!.replace("27.1", "0.9"))
-        assertEquals(mapOf("26" to listOf("26.2", "26.1.2"), "1.21" to listOf("1.21.11", "1.21.1"), "1.20" to listOf("1.20.1")), Install.lines(listOf("26.2", "26.1.2", "1.21.11", "1.21.1", "1.20.1")))
     }
 
     @Test

@@ -76,15 +76,15 @@ object Install {
     /** The version inside the app whose build of our mod also runs in this one; null when there is none. */
     fun hud(context: Context, version: String) = own(context).filter { "hud.txt" in context.assets.list("versions/$it")!! }.let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
 
+    /** Those of `versions` in which our mod runs. */
+    fun modded(context: Context, versions: List<String>) = own(context).map { launch(context, it).optString("mod") }.let { ranges -> versions.filter { v -> ranges.any { Mojang.within(v, it) } } }
+
     /** What to tell a player whose profile, modpack or copy is for a version this app cannot start; null when it can. */
     fun unsupported(version: String, versions: List<String>) = when {
         version in versions -> null
         older(version) -> t("Minecraft $version jeszcze nie działa na telefonie. Na razie działają wersje od $OLDEST do ${versions.first()}.", "Minecraft $version does not work on a phone yet. For now those from $OLDEST to ${versions.first()} do.")
         else -> t("Launcher nie zna Minecrafta $version. Połącz się z internetem, żeby pobrał nową listę wersji. Teraz zna wersje od $OLDEST do ${versions.first()}.", "The launcher does not know Minecraft $version. Connect to the internet so it can get the new list of versions. For now it knows those from $OLDEST to ${versions.first()}.")
     }
-
-    /** Versions under the name of their line, like 1.21 or 26, so that a long list can be read. */
-    fun lines(versions: List<String>) = versions.groupBy { v -> v.split('.').let { if (it[0] == "1") "1.${it.getOrElse(1) { "" }}" else it[0] } }
 
     val versionOrder = Comparator<String> { a, b ->
         // a snapshot, like 25w14a or 26.5-snapshot-1, counts as the version it leads to

@@ -195,6 +195,17 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
         }
     }
     Text(t("Każdy profil ma osobne światy, mody i ustawienia.", "Every profile has its own worlds, mods and settings."), color = Muted, fontSize = 13.sp)
+    Card {
+        Heading(Icon.ADD, t("Nowy profil", "New profile"))
+        Field(name, t("Nazwa", "Name")) { name = it.take(40) }
+        Versions(versions, version) { version = it }
+        Primary(t("Utwórz", "Create"), Modifier.fillMaxWidth()) {
+            if (!busy()) {
+                choose(Profiles.create(filesDir, name, version))
+                screen = MainActivity.Screen.HOME
+            }
+        }
+    }
     for (p in all.filter { !it.deleted }) Card {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clickable(role = Role.RadioButton) { choose(p) }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -216,17 +227,6 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
         }
         if (opened == p.dir) ProfileEditor(p, versions, ::change) { round++ }
     }
-    Card {
-        Heading(Icon.ADD, t("Nowy profil", "New profile"))
-        Field(name, t("Nazwa", "Name")) { name = it.take(40) }
-        Versions(versions, version) { version = it }
-        Primary(t("Utwórz", "Create"), Modifier.fillMaxWidth()) {
-            if (!busy()) {
-                choose(Profiles.create(filesDir, name, version))
-                screen = MainActivity.Screen.HOME
-            }
-        }
-    }
     Item(Icon.CLOUD, t("Profile na koncie i kody", "Profiles on your account and codes"), t("Zapisz profil na koncie SlashClient albo podaj go znajomemu kodem", "Keep a profile on your SlashClient account, or give it to a friend by a code")) { screen = MainActivity.Screen.CLOUD }
     Item(Icon.IMPORT, t("Wczytaj profil z pliku", "Add a profile from a file"), if (working) progress.ifEmpty { t("Chwila…", "One moment…") } else t("Plik .mrpack z telefonu albo z launchera na komputerze", "An .mrpack file from a phone or from the launcher on a PC")) { progress = ""; load.launch(arrayOf("*/*")) }
     val gone = all.filter { it.deleted }
@@ -247,36 +247,25 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     pack?.let { k -> AddPack(k, { pack = null }, { progress = it }) { round++ } }
 }
 
-/** Which game a new profile is for: the versions tried on phones at hand, all others behind switches. */
+/** Which game a new profile is for: a list like on a PC, with the versions that have our mod on top. Snapshots stay behind a switch. */
 @Composable
 private fun MainActivity.Versions(all: List<String>, chosen: String, pick: (String) -> Unit) {
-    val own = remember { Install.own(this) }
-    val (snapshots, others) = remember(all) { (all - own.toSet()).partition(Mojang::snapshot) }
-    var open by remember { mutableStateOf(false) }
+    val (snapshots, releases) = remember(all) { all.partition(Mojang::snapshot) }
+    val modded = remember(all) { Install.modded(this, releases) }
     var early by remember { mutableStateOf(false) }
-    Chips(own.map { it to it }, chosen, pick)
-    if (others.isNotEmpty()) Toggle(t("Pozostałe wersje", "Other versions"), open) {
-        open = it
-        if (!it && chosen in others) pick(own.first())
-    }
-    if (open) for ((line, list) in Install.lines(others)) {
-        Text("Minecraft $line", color = Muted, fontSize = 13.sp)
-        Chips(list.map { it to it }, chosen, pick)
+    if (!early) Pick(t("Wersja gry", "Game version"), chosen, Modifier.fillMaxWidth(), (modded + (releases - modded.toSet())).map { it to { pick(it) } }, mod = modded::contains)
+    // there are hundreds, so first the version they led to
+    else {
+        val lines = remember(snapshots) { snapshots.groupBy(Mojang::like) }
+        val line = Mojang.like(chosen)
+        Pick(t("Snapshoty przed wersją", "Snapshots before version"), line, Modifier.fillMaxWidth(), lines.map { (l, list) -> l to { pick(list.first()) } })
+        Pick("Snapshot", chosen, Modifier.fillMaxWidth(), lines[line].orEmpty().map { it to { pick(it) } })
     }
     if (snapshots.isNotEmpty()) Toggle(t("Snapshoty (wersje testowe)", "Snapshots (test versions)"), early) {
         early = it
-        if (!it && chosen in snapshots) pick(own.first())
+        pick(if (it) snapshots.first() else modded.first())
     }
-    // each line of the game has dozens, so only one line is open at a time
-    if (early) {
-        val lines = remember(snapshots) { snapshots.groupBy(Mojang::like) }
-        var line by remember { mutableStateOf(lines.keys.first()) }
-        Text(t("Przed wersją", "Before version"), color = Muted, fontSize = 13.sp)
-        Chips(lines.keys.map { it to it }, line) { line = it }
-        Text(t("Snapshoty $line", "Snapshots of $line"), color = Muted, fontSize = 13.sp)
-        Chips(lines[line].orEmpty().map { it to it }, chosen, pick)
-    }
-    if (chosen !in own) Text(
+    if (chosen !in modded) Text(
         (if (Mojang.snapshot(chosen)) t("Snapshot to wersja testowa: może się nie uruchomić, a świata z niego zwykle nie otworzysz w starszej wersji. ", "A snapshot is a test version: it may not start, and its worlds usually do not open in an older one. ")
         else t("Tej wersji nie sprawdzaliśmy na telefonach. ", "We have not tried this version on phones. ")) +
             if (Mojang.modless(chosen)) t("Działa bez modów, więc też bez moda SlashClient.", "It runs without mods, so without the SlashClient mod too.") else if (remember(chosen) { Install.hud(this, chosen) } == null) t("Nie ma w niej moda SlashClient: HUD-u, naszego menu i pełnego benchmarku.", "It has no SlashClient mod: no HUD, no menu of ours and no full benchmark.") else "",

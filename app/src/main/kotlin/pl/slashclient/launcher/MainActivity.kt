@@ -652,9 +652,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** A field that opens a short list, like the ones for the profile and the account on a PC. `sign` draws a picture before the value (null) and before each option (its number). */
+    /** A field that opens a short list, like the ones for the profile and the account on a PC. `sign` draws a picture before the value (null) and before each option (its number); names that `mod` says yes to have our logo after them. */
     @Composable
-    internal fun Pick(label: String, value: String, modifier: Modifier, options: List<Pair<String, () -> Unit>>, sign: (@Composable (Int?) -> Unit)? = null) {
+    internal fun Pick(label: String, value: String, modifier: Modifier, options: List<Pair<String, () -> Unit>>, sign: (@Composable (Int?) -> Unit)? = null, mod: (String) -> Boolean = { false }) {
+        val name = @Composable { s: String, m: Modifier, text: @Composable (Modifier) -> Unit ->
+            if (!mod(s)) text(m) else Row(m, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                text(Modifier)
+                Image(painterResource(look.logo), t("z modem SlashClient", "with the SlashClient mod"), Modifier.size(24.dp))
+            }
+        }
         var open by remember { mutableStateOf(false) }
         Column(modifier, Arrangement.spacedBy(6.dp)) {
             Text(label, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -664,11 +670,11 @@ class MainActivity : ComponentActivity() {
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
                 ) {
                     sign?.invoke(null)
-                    Text(value, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    name(value, Modifier.weight(1f)) { Text(value, it, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Icon(Icon.DOWN, Faint, 11.sp)
                 }
                 DropdownMenu(open, { open = false }, containerColor = Panel, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, GlassEdge)) {
-                    options.forEachIndexed { i, (name, pick) -> DropdownMenuItem({ Text(name, color = if (name == value) look.light else Ink) }, { open = false; pick() }, leadingIcon = sign?.let { { it(i) } }) }
+                    options.forEachIndexed { i, (option, pick) -> DropdownMenuItem({ name(option, Modifier) { Text(option, it, color = if (option == value) look.light else Ink) } }, { open = false; pick() }, leadingIcon = sign?.let { { it(i) } }) }
                 }
             }
         }
