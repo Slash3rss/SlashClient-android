@@ -68,7 +68,9 @@ class GameActivity : SDLActivity() {
         val scale = settings.resolution / 100f
         val w = (max(screen.x, screen.y) * scale).roundToInt()
         val h = (min(screen.x, screen.y) * scale).roundToInt()
+        Sync.before(filesDir, Profiles.visible(this), profile)
         Options.beforeStart(settings.optionsFile(), t("pl", "en") == "pl", Profiles.current(this).version)
+        Weak.apply(profile.dir, profile.weak)
         val quick = intent.getStringArrayExtra("quick").orEmpty().toList()
         val byMod = quick.lastOrNull() == Benchmark.BY_MOD
         val benchmark = byMod || quick.lastOrNull() == Benchmark.WORLD
@@ -78,7 +80,7 @@ class GameActivity : SDLActivity() {
         val net = getSystemService(ConnectivityManager::class.java)
         writeDns(net.getLinkProperties(net.activeNetwork))
         net.registerDefaultNetworkCallback(network)
-        val account = Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0)
+        val account = Accounts.saved(this).playing(profile) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0)
         launch = Game.arguments(this, account, w, h, dns, quick - Benchmark.BY_MOD, GameLink.start(this, profile, account) + if (byMod) Benchmark.java(quick.size == 1) else emptyList())
         SDLSurface.scale = scale
         Driver.choose(this) // before SDL loads and looks for Vulkan

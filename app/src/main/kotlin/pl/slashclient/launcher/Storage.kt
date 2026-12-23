@@ -24,7 +24,7 @@ object Storage {
         val game = listOf("assets", "libraries").sumOf { size(File(Install.shared(files), it)) } + clients(files).values.sumOf { it.length() } + size(Install.javaDir(context))
         val worlds = all("saves")
         val mods = all("mods")
-        val copies = all("backups")
+        val copies = all("backups") + all(Snapshots.FOLDER)
         val used = profiles.filter { !it.deleted && it.version in versions }.map { it.version }.distinct().associateWith { v -> Install.files(context, v) }
         return Use(game, worlds, mods, copies, (size(files) - game - worlds - mods - copies).coerceAtLeast(0), unused(files, used))
     }

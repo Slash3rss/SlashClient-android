@@ -84,10 +84,21 @@ object Mods {
     private fun holds(f: File, folder: String) =
         if (f.isDirectory) File(f, folder).isDirectory else ZipFile(f).use { zip -> zip.entries().asSequence().any { it.name.startsWith(folder) } }
 
+    /** Those of `mods` that do not start without the mods called `gone`. */
+    fun stranded(mods: List<Mod>, gone: Set<String>) = mods.filter { m ->
+        try {
+            inside(m.file, "fabric.mod.json")?.let { JSONObject(it).optJSONObject("depends") }?.keys()?.asSequence().orEmpty().any { it in gone }
+        } catch (e: IOException) {
+            false
+        } catch (e: JSONException) {
+            false
+        }
+    }
+
     fun turn(m: Mod, on: Boolean) = m.file.replace(File(m.file.parentFile, m.key + if (on) "" else OFF))
 
     /** Puts a checked file in the profile, in place of any older one of the same mod and of the one called `old`. Returns its Mod.key. */
-    private fun put(profile: Profile, kind: Kind, part: File, mod: Mod, name: String, old: String? = null): String {
+    private fun put(profile: Profile, kind: Kind, part: File, mod: Mod, name: String, old: String? = null, keep: Boolean = false): String {
         val dir = File(profile.dir, kind.folder).apply { mkdirs() }
         val (before, others) = list(profile, kind).partition { it.key == old || kind == Kind.MODS && it.id == mod.id }
         val clean = name.substringAfterLast('/').substringAfterLast('\\').replace(Regex("[^\\w .+()\\[\\]-]"), "_").removeSuffix(kind.end).trim('.', ' ')
@@ -97,7 +108,7 @@ object Mods {
         // a mod the player switched off stays off after an update
         val to = File(dir, key + if (before.isNotEmpty() && before.none { it.on }) OFF else "")
         part.replace(to)
-        before.filter { it.file != to }.forEach { it.file.delete() }
+        if (!keep) before.filter { it.file != to }.forEach { it.file.delete() }
         return key
     }
 
@@ -188,10 +199,10 @@ object Mods {
 
     /**
      * Downloads the newest fitting version (or the one of an update) with the mods it needs, and puts them in place only when
-     * all are here. Until then the player has what they had.
+     * all are here. Until then the player has what they had. `sharing`: the profiles whose packs these are.
      */
     @Synchronized
-    fun install(cache: File, profile: Profile, kind: Kind, project: String, update: Update? = null) {
+    fun install(cache: File, profile: Profile, kind: Kind, project: String, update: Update? = null, sharing: List<Profile> = listOf(profile)) {
         val work = File(cache, "mods").apply { deleteRecursively(); mkdirs() }
         try {
             val queue = ArrayDeque(listOf(project))
@@ -214,9 +225,9 @@ object Mods {
                 if (kind == Kind.MODS) known[id] = m.id
                 // one the player already has stays the way it is
                 if (id != project && m.id in here || m.id in oursIds) continue
-                val key = put(profile, kind, m.file, m, name, if (id == project) update?.file else null)
+                val key = put(profile, kind, m.file, m, name, if (id == project) update?.file else null, keep = sharing.any { it.version != profile.version })
                 if (kind != Kind.MODS) known[id] = key
-                if (kind == Kind.PACKS && update != null && key != update.file) keepOn(profile, update.file, key)
+                if (kind == Kind.PACKS && update != null && key != update.file) sharing.filter { it.version == profile.version }.forEach { keepOn(it, update.file, key) }
             }
             remember(profile, known)
         } finally {
@@ -248,6 +259,42 @@ object Mods {
             for (h in these) new.optJSONObject(h)?.let { if (it.getString("id") != now.getJSONObject(h).getString("id")) out.add(Update(files.getValue(h).key, it.getString("project_id"), it)) }
         }
         return out
+    }
+
+    /** What each mod has for another version of the game: like updates(), but what fits it already stays. */
+    fun move(profile: Profile, to: String): Move {
+        val mods = list(profile).filter { it.file.isFile }
+        if (mods.isEmpty() || Mojang.modless(to)) return Move(to, emptyList(), mods.size, emptyList(), emptyList())
+        val files = mods.associateBy { sha1(it.file) }
+        fun question(hashes: Collection<String>) = JSONObject().put("hashes", JSONArray(hashes)).put("algorithm", "sha1")
+        val now = JSONObject(ask("/version_files", question(files.keys)))
+        val (known, unknown) = files.keys.partition(now::has)
+        val (fine, others) = known.partition { h -> now.getJSONObject(h).getJSONArray("game_versions").let { a -> (0 until a.length()).any { a.getString(it) == to } } }
+        val ready = mutableMapOf<String, JSONObject>()
+        // a beta only for what has no finished version yet
+        for (types in listOf(listOf("release"), listOf("release", "beta", "alpha"))) {
+            val left = others - ready.keys
+            if (left.isEmpty()) break
+            val new = JSONObject(ask("/version_files/update", question(left).put("loaders", JSONArray(listOf(Kind.MODS.loader))).put("game_versions", JSONArray(listOf(to))).put("version_types", JSONArray(types))))
+            for (h in left) new.optJSONObject(h)?.let { ready[h] = it }
+        }
+        return Move(
+            to, ready.map { (h, v) -> Update(files.getValue(h).key, v.getString("project_id"), v) }, fine.size,
+            (others - ready.keys).map(files::getValue), unknown.map(files::getValue),
+        )
+    }
+
+    /** The mods that make the game faster, as on a PC: Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast; and Mod Menu. */
+    private val faster = listOf("AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM")
+
+    fun missingFaster(profile: Profile) = projects(profile).let { here -> faster.filter { it !in here } }
+
+    /** One without a version for this game is left out. */
+    fun installFaster(cache: File, profile: Profile, progress: (Int, Int) -> Unit = { _, _ -> }) = missingFaster(profile).let { all ->
+        all.forEachIndexed { i, id ->
+            progress(i, all.size)
+            if (versions(id, Kind.MODS, listOf(profile.version)).isNotEmpty()) install(cache, profile, Kind.MODS, id)
+        }
     }
 
     private fun sha1(f: File): String {

@@ -57,6 +57,9 @@ data class Account(val name: String, val uuid: String, val xuid: String, val tok
 class Saved(val all: List<Account>, private val current: String?) {
     val chosen get() = all.firstOrNull { it.uuid == current } ?: all.firstOrNull()
 
+    /** Who plays in this profile: its own account, unless that one is gone from the phone. */
+    fun playing(p: Profile) = all.firstOrNull { it.uuid == p.account } ?: chosen
+
     /** The same account signed in again takes the place of its old session. */
     fun with(a: Account) = Saved(if (all.any { it.uuid == a.uuid }) all.map { if (it.uuid == a.uuid) a else it } else all + a, current)
     fun without(uuid: String) = Saved(all.filter { it.uuid != uuid }, current)

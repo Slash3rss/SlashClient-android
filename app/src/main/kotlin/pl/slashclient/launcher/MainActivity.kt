@@ -123,12 +123,18 @@ class MainActivity : ComponentActivity() {
     internal var ready by mutableStateOf(false)
     /** What is saved on the phone was read; before that, "sign in" could show to a player who is signed in. */
     internal var loaded by mutableStateOf(false)
-    private companion object { var started by mutableStateOf(false) }
+    internal companion object {
+        private var started by mutableStateOf(false)
+        /** The step of the guide for a new player; null when it is closed. Here, as a change of the language makes the screen anew. */
+        var wizard by mutableStateOf<Int?>(null)
+    }
     internal var starting by mutableStateOf(false)
     internal var ask by mutableStateOf<Pair<String, () -> Unit>?>(null)
     internal var chosen by mutableStateOf<Profile?>(null)
     internal val profile get() = chosen!!
     internal val version get() = profile.version
+    /** Who plays in the chosen profile. */
+    internal val plays get() = accounts.firstOrNull { it.uuid == profile.account } ?: account
     internal var look by mutableStateOf(Look.USUAL)
     internal var worlds by mutableStateOf<List<File>>(emptyList())
     /** Something from work() is going on. */
@@ -172,7 +178,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val saved = Accounts.saved(this@MainActivity)
             val r = Install.ready(this@MainActivity, profile)
-            withContext(Dispatchers.Main) { account = saved.chosen; accounts = saved.all; ready = r; loaded = true }
+            withContext(Dispatchers.Main) { maybeWizard(saved.all.isEmpty()); account = saved.chosen; accounts = saved.all; ready = r; loaded = true }
         }
         lifecycleScope.launch {
             Install.state.collect {
@@ -313,13 +319,14 @@ class MainActivity : ComponentActivity() {
             message = t("Poczekaj chwilę, launcher jeszcze coś robi.", "Wait a moment, the launcher is still doing something.")
             return
         }
-        if (account == null) return signIn()
+        if (plays == null) return signIn()
         if (!ready) return askDownload()
         starting = true
         cause = null
         lifecycleScope.launch {
             try {
-                account = withContext(Dispatchers.IO) { Accounts.fresh(this@MainActivity) }
+                val uuid = plays?.uuid
+                withContext(Dispatchers.IO) { Accounts.fresh(this@MainActivity, uuid) }?.let { if (it.uuid == account?.uuid) account = it }
                 startActivity(Intent(this@MainActivity, GameActivity::class.java).putExtra("quick", to.toTypedArray()))
             } catch (e: Problem) {
                 message = e.message
@@ -412,6 +419,7 @@ class MainActivity : ComponentActivity() {
             if (look == Look.CHRISTMAS) Lights(Modifier.fillMaxWidth().height(28.dp))
         }
         BackHandler(screen != Screen.HOME) { back() }
+        Wizard()
         Dialogs()
         Splash()
     }
@@ -631,7 +639,8 @@ class MainActivity : ComponentActivity() {
                             starting -> t("Uruchamianie…", "Starting…")
                             !loaded -> ""
                             unsupported != null -> unsupported
-                            account == null -> t("Zaloguj się kontem Microsoft, na którym masz Minecrafta.", "Sign in with the Microsoft account that owns Minecraft.")
+                            working -> t("Launcher jeszcze coś robi…", "The launcher is still doing something…")
+                            plays == null -> t("Zaloguj się kontem Microsoft, na którym masz Minecrafta.", "Sign in with the Microsoft account that owns Minecraft.")
                             ready -> t("Gotowe do gry", "Ready to play")
                             else -> t("Dotknij GRAJ, a pobierzemy to, czego brakuje.", "Tap PLAY and we will download what is missing.")
                         }
@@ -661,9 +670,10 @@ class MainActivity : ComponentActivity() {
                 { i -> (if (i == null) profile else profiles.getOrNull(i))?.let { ProfileIcon(it, Modifier.size(24.dp)) } },
             )
             Pick(
-                t("Konto", "Account"), account?.label ?: t("Brak konta", "No account"), m,
-                accounts.map { a -> a.label to { chooseAccount(a) } } + (t("Dodaj konto…", "Add an account…") to { screen = Screen.ACCOUNTS }),
-                { i -> if (i == null) PlayerHead(account, Modifier.size(24.dp)) else accounts.getOrNull(i)?.let { PlayerHead(it, Modifier.size(24.dp)) } },
+                t("Konto", "Account"), plays?.label ?: t("Brak konta", "No account"), m,
+                // in a profile with an account of its own that one changes
+                accounts.map { a -> a.label to { if (profile.account.isEmpty()) chooseAccount(a) else chosen = Profiles.save(profile.copy(account = a.uuid)) } } + (t("Dodaj konto…", "Add an account…") to { screen = Screen.ACCOUNTS }),
+                { i -> if (i == null) PlayerHead(plays, Modifier.size(24.dp)) else accounts.getOrNull(i)?.let { PlayerHead(it, Modifier.size(24.dp)) } },
             )
         }
         val play = @Composable { m: Modifier ->
@@ -672,7 +682,7 @@ class MainActivity : ComponentActivity() {
                     LinearProgressIndicator({ if (state.total == 0L) 0f else state.done.toFloat() / state.total }, Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = look.accent, trackColor = Well, drawStopIndicator = {})
                 }
             } else {
-                Primary(if (loaded && account == null) t("Zaloguj przez Microsoft", "Sign in with Microsoft") else t("GRAJ", "PLAY"), m) { play() }
+                Primary(if (loaded && plays == null) t("Zaloguj przez Microsoft", "Sign in with Microsoft") else t("GRAJ", "PLAY"), m) { play() }
             }
         }
         if (wide) Row(Modifier.fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.Bottom) { fields(Modifier.weight(1f)); play(Modifier.weight(1.1f)) }
@@ -804,16 +814,10 @@ class MainActivity : ComponentActivity() {
         Card {
             Heading(Icon.PALETTE, t("Wygląd", "Look"))
             Toggle(t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), seasonal) { seasonal = it; s.seasonal = it; dress() }
-            Toggle(t("Ogranicz animacje (dla słabszych telefonów)", "Fewer animations (for slower phones)"), calm) { calm = it; s.calm = it }
+            Animations(s)
         }
-        Choice(Icon.WEB, t("Język launchera", "Launcher language"), t("Język gry zmienisz w opcjach Minecrafta.", "The game's language is in Minecraft's own options."), listOf("" to t("Jak w telefonie", "Same as the phone"), "pl" to "Polski", "en" to "English"), s.language) {
-            // made anew like for the size below, so no text stays in the old language
-            if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.language) { s.language = it; language = it; recreate() }
-        }
-        Choice(Icon.SEARCH, t("Wielkość interfejsu", "Interface size"), t("Napisy i przyciski w launcherze. Gry nie zmienia.", "Text and buttons in the launcher. The game stays as it is."), listOf(80 to t("Mała", "Small"), 88 to t("Zwykła", "Normal"), 100 to t("Duża", "Large"), 115 to t("Bardzo duża", "Very large")), s.scale) {
-            // the screen is made anew, which would stop what is going on
-            if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.scale) { s.scale = it; recreate() }
-        }
+        Language(s)
+        Size(s)
         BugsItem()
         UpdateSettings(s)
         Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }
@@ -822,8 +826,26 @@ class MainActivity : ComponentActivity() {
             Heading(Icon.FRIENDS, t("Znajomi", "Friends"))
             Toggle(t("Powiadomienia o wiadomościach i zaproszeniach", "Notifications about messages and invitations"), notes) { notes = it; s.chatNotes = it }
         }
+        Item(Icon.PLAY, t("Kreator", "Guide"), t("Język, konto, profil i wygoda krok po kroku", "Language, account, profile and comfort step by step")) { wizard = 0 }
         Item(Icon.LICENCES, t("Licencje", "Licences"), t("Otwarte oprogramowanie, z którego korzystamy", "Open source software we use")) { screen = Screen.LICENCES }
     }
+
+    @Composable
+    internal fun Language(s: Settings) =
+        Choice(Icon.WEB, t("Język launchera", "Launcher language"), t("Język gry zmienisz w opcjach Minecrafta.", "The game's language is in Minecraft's own options."), listOf("" to t("Jak w telefonie", "Same as the phone"), "pl" to "Polski", "en" to "English"), s.language) {
+            // made anew like for the size below, so no text stays in the old language
+            if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.language) { s.language = it; language = it; recreate() }
+        }
+
+    @Composable
+    internal fun Size(s: Settings) =
+        Choice(Icon.SEARCH, t("Wielkość interfejsu", "Interface size"), t("Napisy i przyciski w launcherze. Gry nie zmienia.", "Text and buttons in the launcher. The game stays as it is."), listOf(80 to t("Mała", "Small"), 88 to t("Zwykła", "Normal"), 100 to t("Duża", "Large"), 115 to t("Bardzo duża", "Very large")), s.scale) {
+            // the screen is made anew, which would stop what is going on
+            if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.scale) { s.scale = it; recreate() }
+        }
+
+    @Composable
+    internal fun Animations(s: Settings) = Toggle(t("Ogranicz animacje (dla słabszych telefonów)", "Fewer animations (for slower phones)"), calm) { calm = it; s.calm = it }
 
     @Composable
     internal fun Toggle(title: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {

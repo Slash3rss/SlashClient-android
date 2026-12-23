@@ -366,7 +366,7 @@ class BenchmarkRun(private val game: GameActivity, private val profile: Profile,
 /** The mod's test on its own scene, a turn in one of the player's worlds, or the quick one. */
 internal fun MainActivity.benchmark(byMod: Boolean, world: String? = null) {
     if (busy()) return
-    if (byMod && Install.hud(this, profile.version) == null) { message = t("Ten benchmark robi mod SlashClient, a dla Minecrafta ${profile.version} go nie ma. Spróbuj szybkiego testu.", "This benchmark is done by the SlashClient mod, which Minecraft ${profile.version} does not have. Try the quick test."); return }
+    if (byMod && !Install.withHud(this, profile)) { message = t("Ten benchmark robi mod SlashClient, a dla Minecrafta ${profile.version} go nie ma. Spróbuj szybkiego testu.", "This benchmark is done by the SlashClient mod, which Minecraft ${profile.version} does not have. Try the quick test."); return }
     if (Game.running(this)) { message = t("Najpierw wyjdź z gry.", "Leave the game first."); return }
     lifecycleScope.launch {
         try {
@@ -382,7 +382,7 @@ internal fun MainActivity.benchmark(byMod: Boolean, world: String? = null) {
 
 @Composable
 internal fun MainActivity.BenchmarkPage() = Page("Benchmark") {
-    val byMod = remember(profile.version) { Install.hud(this@BenchmarkPage, profile.version) != null }
+    val byMod = remember(profile) { Install.withHud(this@BenchmarkPage, profile) }
     val results by produceState(emptyList<JSONObject>()) { value = withContext(Dispatchers.IO) { Benchmark.results(this@BenchmarkPage) } }
     val mods by produceState<Set<String>?>(null, profile.dir) { value = withContext(Dispatchers.IO) { Mods.list(profile).filter { it.on }.map { it.id }.toSet() } }
     Card {

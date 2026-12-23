@@ -13,12 +13,30 @@ data class Profile(
     val icon: String = "",
     /** In MB; 0 when the profile takes what is in the settings. */
     val memory: Int = 0,
+    /** Whose account plays here; empty for the one chosen in the launcher. */
+    val account: String = "",
+    /** PLAIN or NO_HUD; empty for Fabric with our mod. */
+    val kind: String = "",
+    /** The mode for slower phones: "light", "lighter" or empty (Weak). */
+    val weak: String = "",
+    /** The game's settings and servers (Sync) and the folder of resource packs (SharedPacks) common with other profiles. */
+    val shared: Boolean = false,
+    val packs: Boolean = false,
 ) {
+    /** The game itself, without Fabric and mods. */
+    val plain get() = kind == PLAIN || Mojang.modless(version)
+
+
     /** What the launcher calls it in its own notes: the folder never changes, the name can. */
     fun key(files: File) = dir.relativeTo(files).invariantSeparatorsPath
 
     /** The player's own picture; one that came from a PC can be of another kind. */
     val picture get() = listOf("png", "webp", "gif").map { File(dir, ".slashclient/icon.$it") }.let { all -> all.firstOrNull { it.exists() } ?: all[0] }
+
+    companion object {
+        const val PLAIN = "plain"
+        const val NO_HUD = "nohud"
+    }
 }
 
 object Profiles {
@@ -39,14 +57,19 @@ object Profiles {
         } catch (e: JSONException) {
             null
         }
-        val v = version ?: j?.optString("version")?.ifEmpty { null } ?: return null
-        return Profile(dir, v, j?.optString("name")?.ifEmpty { null } ?: "Minecraft $v", j?.optBoolean("deleted") ?: false, j?.optString("icon") ?: "", j?.optInt("memory") ?: 0)
+        // the oldest folders are named after a version, but the profile in one can have moved to another
+        val v = j?.optString("version")?.ifEmpty { null } ?: version ?: return null
+        return Profile(
+            dir, v, j?.optString("name")?.ifEmpty { null } ?: "Minecraft $v", j?.optBoolean("deleted") ?: false, j?.optString("icon") ?: "", j?.optInt("memory") ?: 0,
+            j?.optString("account") ?: "", j?.optString("kind") ?: "", j?.optString("weak") ?: "", j?.optBoolean("shared") ?: false, j?.optBoolean("packs") ?: false,
+        )
     }
 
     fun save(p: Profile): Profile {
         p.dir.mkdirs()
         val part = File(p.dir, "profile.json.part")
-        part.writeText(JSONObject().put("name", p.name).put("version", p.version).put("deleted", p.deleted).put("icon", p.icon).put("memory", p.memory).toString())
+        part.writeText(JSONObject().put("name", p.name).put("version", p.version).put("deleted", p.deleted).put("icon", p.icon).put("memory", p.memory)
+            .put("account", p.account).put("kind", p.kind).put("weak", p.weak).put("shared", p.shared).put("packs", p.packs).toString())
         part.replace(File(p.dir, "profile.json"))
         return p
     }
@@ -57,6 +80,12 @@ object Profiles {
     fun next(files: File): File {
         val root = File(files, "profiles")
         return File(root, "${(root.listFiles().orEmpty().maxOfOrNull { it.name.toIntOrNull() ?: 0 } ?: 0) + 1}")
+    }
+
+    /** The same profile in another version; at the next start it gets the Fabric API and our mod for it. */
+    fun toVersion(p: Profile, version: String): Profile {
+        File(p.dir, "installed").delete()
+        return save(p.copy(version = version, name = if (p.name == "Minecraft ${p.version}") "Minecraft $version" else p.name))
     }
 
     fun rename(p: Profile, name: String) = save(p.copy(name = name.trim().ifEmpty { "Minecraft ${p.version}" }))
@@ -81,7 +110,7 @@ object Profiles {
     fun freeName(name: String, taken: List<String>) = generateSequence(1) { it + 1 }.map { if (it == 1) name else "${name.take(34).trimEnd()} ($it)" }.first { n -> taken.none { it.equals(n, true) } }
 
     /** What a copy does without: notes of each game, pictures and old copies of worlds, which can be huge. */
-    private val left = setOf("logs", "crash-reports", "screenshots", "backups", "debug", "profile.json", CloudLink.FILE)
+    private val left = setOf("logs", "crash-reports", "screenshots", "backups", "debug", "profile.json", Snapshots.FOLDER, CloudLink.FILE)
 
     fun duplicate(files: File, versions: List<String>, p: Profile, worlds: Boolean): Profile {
         val copied = p.dir.listFiles().orEmpty().filter { it.name !in common(files, p) && it.name !in left && (worlds || it.name != "saves") }

@@ -179,6 +179,57 @@ object ServerFile {
         }
     }
 
+    /** The servers in the file, each with its address and exactly as the game wrote it; null for a file that is not whole. */
+    fun entries(file: ByteArray): List<Pair<String, ByteArray>>? = read(file)?.first
+
+    /** `top` with the servers only `others` has at its end. */
+    fun join(top: ByteArray, others: List<Pair<String, ByteArray>>): ByteArray {
+        val (mine, place) = read(top) ?: return top
+        val more = others.filter { o -> o.first.isNotEmpty() && mine.none { it.first == o.first } }
+        if (more.isEmpty() || place == null) return top
+        val all = mine + more
+        return top.copyOfRange(0, place.first) + bytes { writeByte(COMPOUND); writeInt(all.size); all.forEach { write(it.second) } } + top.copyOfRange(place.last + 1, top.size)
+    }
+
+    /** The servers, and where their list is in the file. */
+    private fun read(file: ByteArray): Pair<List<Pair<String, ByteArray>>, IntRange?>? = try {
+        val b = ByteBuffer.wrap(file)
+        if (b.get().toInt() != COMPOUND) throw BufferUnderflowException()
+        text(b)
+        val all = mutableListOf<Pair<String, ByteArray>>()
+        var place: IntRange? = null
+        while (true) {
+            val type = b.get().toInt()
+            if (type == END) break
+            if (text(b) != "servers" || type != LIST) {
+                skip(b, type)
+                continue
+            }
+            val start = b.position()
+            val items = b.get().toInt()
+            val count = b.getInt()
+            if (count > 0 && items != COMPOUND) throw BufferUnderflowException()
+            repeat(count) {
+                val from = b.position()
+                var ip = ""
+                while (true) {
+                    val t = b.get().toInt()
+                    if (t == END) break
+                    if (text(b) == "ip" && t == STRING) ip = Servers.key(text(b)) else skip(b, t)
+                }
+                all += ip to file.copyOfRange(from, b.position())
+            }
+            place = start until b.position()
+        }
+        all to place
+    } catch (e: BufferUnderflowException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    } catch (e: IOException) {
+        null
+    }
+
     private fun bytes(write: DataOutputStream.() -> Unit) = ByteArrayOutputStream().also { DataOutputStream(it).write() }.toByteArray()
 
     private fun text(b: ByteBuffer): String {

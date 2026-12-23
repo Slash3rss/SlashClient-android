@@ -64,11 +64,11 @@ object ProfilePack {
             if (p.icon == "custom" && p.picture.exists()) pack(p.picture)
             val parts = JSONArray(content + listOfNotNull("config", "options".takeIf { options }, "servers".takeIf { servers }, "settings", "worlds".takeIf { worlds }))
             // without the memory: what is right for a phone is wrong for a PC and the other way round
-            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (Mojang.modless(p.version)) "vanilla" else "fabric").put("loaderVersion", "").put("icon", p.icon).put("hud", true).toString(2).toByteArray())
+            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else "fabric").put("loaderVersion", "").put("icon", p.icon).put("hud", p.kind.isEmpty()).toString(2).toByteArray())
             put(
                 INDEX,
                 JSONObject().put("formatVersion", 1).put("game", "minecraft").put("versionId", "1.0.0").put("name", p.name).put("summary", t("Profil wyeksportowany z SlashClient", "Profile exported from SlashClient"))
-                    .put("files", listed).put("dependencies", JSONObject().put("minecraft", p.version).apply { if (!Mojang.modless(p.version)) put("fabric-loader", loader) }).toString(2).toByteArray(),
+                    .put("files", listed).put("dependencies", JSONObject().put("minecraft", p.version).apply { if (!p.plain) put("fabric-loader", loader) }).toString(2).toByteArray(),
             )
         }
     }
@@ -131,7 +131,7 @@ object ProfilePack {
     // ---- reading
 
     /** A pack the player picked: what it holds, before anything is done with it. */
-    class Pack(val file: File, val name: String, val version: String, val icon: String, val links: List<JSONObject>, val mods: Int, val worlds: Int, val size: Long, /** Mods their authors let one download only by hand. */ val byHand: List<String>)
+    class Pack(val file: File, val name: String, val version: String, val icon: String, val links: List<JSONObject>, val mods: Int, val worlds: Int, val size: Long, /** Mods their authors let one download only by hand. */ val byHand: List<String>, /** Profile.kind */ val kind: String = "")
 
     fun open(file: File, versions: List<String>): Pack = try {
         ZipFile(file).use { zip ->
@@ -155,6 +155,7 @@ object ProfilePack {
                 packed.filter { it.startsWith("saves/") }.map { it.split('/')[1] }.distinct().size,
                 links.sumOf { it.optLong("fileSize") } + inside.sumOf { it.size.coerceAtLeast(0) },
                 if (hand == null) emptyList() else hand.each().map { it.optString("title") },
+                if (own == null) "" else if (own.optString("loader") == "vanilla") Profile.PLAIN else if (!own.optBoolean("hud", true)) Profile.NO_HUD else "",
             )
         }
     } catch (e: ZipException) {
@@ -172,7 +173,7 @@ object ProfilePack {
     fun import(files: File, pack: Pack, taken: List<String>, progress: (Int, Int) -> Unit): Profile {
         val need = pack.size + (100L shl 20)
         if (files.usableSpace < need) throw Storage.full(need, files)
-        return Profiles.build(files, Profile(files, pack.version, Profiles.freeName(pack.name, taken), false, pack.icon)) { dir ->
+        return Profiles.build(files, Profile(files, pack.version, Profiles.freeName(pack.name, taken), false, pack.icon, kind = pack.kind)) { dir ->
             for ((i, f) in pack.links.withIndex()) {
                 progress(i, pack.links.size)
                 val to = File(dir, f.getString("path").replace('\\', '/'))

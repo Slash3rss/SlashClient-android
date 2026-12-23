@@ -176,15 +176,14 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     // the list from the last time at once, and what Mojang added since when it comes
     val versions by produceState(remember { Install.versions(this@ProfilesPage) }) { value = withContext(Dispatchers.IO) { Mojang.refresh(filesDir); Install.versions(this@ProfilesPage) } }
     val all = remember(round, chosen) { Profiles.all(filesDir, versions) }
-    var name by remember { mutableStateOf("") }
-    var version by remember { mutableStateOf(Install.own(this@ProfilesPage).first()) }
     var opened by remember { mutableStateOf<File?>(null) }
     var erase by remember { mutableStateOf<Profile?>(null) }
     var pack by remember { mutableStateOf<ProfilePack.Pack?>(null) }
     var progress by remember { mutableStateOf("") }
     fun change(p: Profile) {
         Profiles.save(p)
-        if (p.dir == profile.dir) chosen = p
+        // in another version it can need files that are not here yet
+        if (p.dir == profile.dir) if (p.version != version) choose(p) else chosen = p
         round++
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -195,17 +194,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
         }
     }
     Text(t("Każdy profil ma osobne światy, mody i ustawienia.", "Every profile has its own worlds, mods and settings."), color = Muted, fontSize = 13.sp)
-    Card {
-        Heading(Icon.ADD, t("Nowy profil", "New profile"))
-        Field(name, t("Nazwa", "Name")) { name = it.take(40) }
-        Versions(versions, version) { version = it }
-        Primary(t("Utwórz", "Create"), Modifier.fillMaxWidth()) {
-            if (!busy()) {
-                choose(Profiles.create(filesDir, name, version))
-                screen = MainActivity.Screen.HOME
-            }
-        }
-    }
+    NewProfile(versions)
     for (p in all.filter { !it.deleted }) Card {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clickable(role = Role.RadioButton) { choose(p) }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -249,7 +238,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
 
 /** Which game a new profile is for: a list like on a PC, with the versions that have our mod on top. Snapshots stay behind a switch. */
 @Composable
-private fun MainActivity.Versions(all: List<String>, chosen: String, pick: (String) -> Unit) {
+internal fun MainActivity.Versions(all: List<String>, chosen: String, pick: (String) -> Unit) {
     val (snapshots, releases) = remember(all) { all.partition(Mojang::snapshot) }
     val modded = remember(all) { Install.modded(this, releases) }
     var early by remember { mutableStateOf(false) }
@@ -322,8 +311,8 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
         }
         Tool(Icon.IMAGE, t("Własny obrazek", "Your own picture"), if (p.icon == "custom") look.light else Muted) { pick.launch(arrayOf("image/*")) }
     }
-    Text(t("Pamięć dla gry", "Memory for the game"), color = Muted, fontSize = 13.sp)
-    Chips(listOf(0 to t("Jak w ustawieniach", "As in settings"), 1536 to "1,5 GB", 2048 to "2 GB", 3072 to "3 GB", 4096 to "4 GB"), p.memory) { change(p.copy(memory = it)) }
+    Memory(p.memory) { change(p.copy(memory = it)) }
+    MoreOptions(p, versions, change)
     Toggle(if (weight > 0) t("Kopia i plik razem ze światami (${weight shr 20} MB)", "Copy and file with the worlds (${weight shr 20} MB)") else t("Kopia i plik razem ze światami", "Copy and file with the worlds"), worlds) { worlds = it }
     Item(Icon.COPY, t("Zrób kopię profilu", "Make a copy of the profile"), t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
         work(t("Kopia profilu gotowa.", "The copy is ready."), after = refresh) { Profiles.duplicate(filesDir, versions, p, worlds) }
@@ -355,7 +344,9 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     var picked by remember(chosen) { mutableStateOf<File?>(null) }
     val world = picked?.takeIf { it in into } ?: into.firstOrNull()
     // where files of this kind go; null for a datapack without a world to go to
-    val place = if (kind == Kind.DATAPACKS) world?.let { Mods.within(profile, it) } else profile
+    val place = if (kind == Kind.DATAPACKS) world?.let { Mods.within(profile, it) } else if (kind == Kind.PACKS) SharedPacks.of(filesDir, profile) else profile
+    // read when a file is replaced: a pack can be on in all of these
+    fun sharing() = if (kind == Kind.PACKS && profile.packs) Profiles.visible(this@ModsPage).filter { it.packs } else listOf(place!!)
     var round by remember { mutableIntStateOf(0) }
     val mods by produceState(emptyList<Mod>(), round, place, kind) { value = emptyList(); if (kind != Kind.MODPACKS && place != null) value = withContext(Dispatchers.IO) { Mods.list(place, kind) } }
     val added by produceState(emptySet<String>(), round, place) { value = if (place == null) emptySet() else withContext(Dispatchers.IO) { Mods.projects(place) } }
@@ -402,7 +393,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     }
     fun update(list: List<Update>) = work(t("Zaktualizowano.", "Updated."), after = { round++ }) {
         for (u in list) {
-            Mods.install(cacheDir, place!!, kind, u.project, u)
+            Mods.install(cacheDir, place!!, kind, u.project, u, sharing())
             updates = updates?.minus(u)
         }
     }
@@ -435,7 +426,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     }
     Text(
         when (kind) {
-            Kind.MODS -> if (Mojang.modless(version)) t("Minecraft $version działa na telefonie bez modów. Mody są od wersji 1.14.", "Minecraft $version runs without mods on a phone. Mods start with version 1.14.") else t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone.")
+            Kind.MODS -> if (Mojang.modless(version)) t("Minecraft $version działa na telefonie bez modów. Mody są od wersji 1.14.", "Minecraft $version runs without mods on a phone. Mods start with version 1.14.") else if (profile.plain) t("Ten profil to czysta gra, więc mody w nim nie działają. Zmienisz to w zakładce Profile.", "This profile is the plain game, so mods do not work in it. You can change that under Profiles.") else t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone.")
             Kind.PACKS -> t("Paczki zasobów z profilu „${profile.name}”. Włączysz je w grze: Opcje, Paczki zasobów.", "Resource packs of the profile “${profile.name}”. Turn them on in the game: Options, Resource Packs.")
             Kind.SHADERS -> t("Shadery wymagają moda Iris z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w grze: Opcje, Ustawienia grafiki, Paczki shaderów.", "Shaders need the Iris mod from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game: Options, Video Settings, Shader Packs.")
             Kind.DATAPACKS -> if (world == null) t("Datapack instaluje się do wybranego świata, a w tym profilu nie ma jeszcze żadnego. Najpierw stwórz świat w grze.", "A datapack is installed into a chosen world, and this profile has none yet. Create a world in the game first.")
@@ -485,7 +476,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
             } ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${span(games)}.", "This pack has no version for Fabric and Minecraft ${span(games)}."))
             Mods.download(v, pack, kind.end)
         }
-        else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project, version?.let { Mods.chosen(place, f.project, it) }) }
+        else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project, version?.let { Mods.chosen(place, f.project, it) }, sharing()) }
     }
     var choosing by remember(place, kind) { mutableStateOf<Found?>(null) }
     choosing?.let { f -> Versions(f, kind, games, { choosing = null }) { choosing = null; add(f, it) } }

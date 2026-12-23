@@ -32,6 +32,10 @@ class Settings(private val context: Context) {
     var calm: Boolean
         get() = prefs.getBoolean("calm", false)
         set(v) = prefs.edit().putBoolean("calm", v).apply()
+    /** The guide for a new player was shown or is not needed. */
+    var wizardDone: Boolean
+        get() = prefs.getBoolean("wizardDone", false)
+        set(v) = prefs.edit().putBoolean("wizardDone", v).apply()
     /** "pl", "en", or empty for the language of the phone. */
     var language: String
         get() = prefs.getString("language", "")!!
@@ -209,9 +213,10 @@ object Game {
         return arrayOf(
             log(context).path, Install.javaDir(context).path, dir.path, "pl/slashclient/boot/Main",
             "-Djava.class.path=$classpath",
-            "-Dslash.main=" + launch.getString("mainClass"),
+            "-Dslash.main=" + launch.getString("mainClass").let { if (profile.plain && "fabricmc" in it) "net.minecraft.client.main.Main" else it },
+            *(if (profile.kind == Profile.NO_HUD) arrayOf("-Dfabric.debug.disableModIds=slashclient-hud") else emptyArray()),
             "-Dslash.dns=$dns",
-            "-Xmx${profile.memory.takeIf { it > 0 } ?: Settings(context).memory}M",
+            "-Xmx${Weak.memory(profile.weak, profile.memory.takeIf { it > 0 } ?: Settings(context).memory)}M",
             "-XX:StackShadowPages=32",
             "--enable-native-access=ALL-UNNAMED",
             "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
@@ -238,6 +243,7 @@ object Game {
             "--username", account.name, "--uuid", account.uuid.replace("-", ""), "--accessToken", account.token,
             "--xuid", account.xuid, "--clientId", Accounts.CLIENT_ID,
             "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", if (launch.optBoolean("named")) Install.named(context.filesDir).path else "$shared/assets",
+            *(if (profile.packs) arrayOf("--resourcePackDir", File(SharedPacks.root(context.filesDir), Kind.PACKS.folder).apply { mkdirs() }.path) else emptyArray()),
             "--assetIndex", launch.getString("assetIndex"), "--versionType", "release", *own("game"),
             *(if (launch.optBoolean("session")) arrayOf("--session", "token:${account.token}:${account.uuid.replace("-", "")}") else emptyArray()), *straight(version, quick).toTypedArray(),
         )

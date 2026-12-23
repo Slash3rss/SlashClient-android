@@ -76,6 +76,9 @@ object Install {
     /** The version inside the app whose build of our mod also runs in this one; null when there is none. */
     fun hud(context: Context, version: String) = own(context).filter { "hud.txt" in context.assets.list("versions/$it")!! }.let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
 
+    /** Whether the game of this profile has our mod. */
+    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && hud(context, p.version) != null
+
     /** Those of `versions` in which our mod runs. */
     fun modded(context: Context, versions: List<String>) = own(context).map { launch(context, it).optString("mod") }.let { ranges -> versions.filter { v -> ranges.any { Mojang.within(v, it) } } }
 
@@ -201,7 +204,11 @@ object Install {
             for (name in names) {
                 val from = File(old, name)
                 val to = File(profile.dir, name)
-                if (from.exists() && !to.exists()) from.copyTo(to)
+                if (from.exists() && !to.exists()) {
+                    from.copyTo(to)
+                    // and what the mode for slower phones changed in them, or the new profile would take that for the player's own
+                    if (name == "options.txt") File(old, Weak.STATE).let { if (it.exists()) it.copyTo(File(profile.dir, Weak.STATE), true) }
+                }
             }
         }
     }

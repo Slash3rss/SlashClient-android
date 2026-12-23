@@ -52,11 +52,29 @@ internal val Account.label get() = if (offline) "$name (offline)" else name
 private fun Small(text: String, color: Color, onClick: () -> Unit) =
     Text(text, Modifier.glass(10.dp, Well).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold)
 
+/** One more account: signed in, or only a nick. */
+@Composable
+internal fun MainActivity.AddAccounts() {
+    var nick by remember { mutableStateOf("") }
+    Card {
+        Heading(Icon.USER, t("Konto Microsoft", "Microsoft account"))
+        Text(t("Oficjalne logowanie. Pozwala grać na serwerach premium.", "The official sign-in. Lets you play on premium servers."), color = Muted, fontSize = 13.sp)
+        Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft"), Modifier.fillMaxWidth()) { signIn() }
+    }
+    Card {
+        Heading(Icon.USER, t("Konto offline", "Offline account"))
+        Text(t("Tylko nick. Działa w trybie jednego gracza i na serwerach offline.", "Only a nick. Works in singleplayer and on offline servers."), color = Muted, fontSize = 13.sp)
+        Field(nick, "Nick") { nick = it.take(16) }
+        Primary(t("Dodaj", "Add"), Modifier.fillMaxWidth()) {
+            if (!starting) work(t("Dodano konto offline.", "The offline account was added."), always = true, after = ::readAccounts) { Accounts.add(this@AddAccounts, Account.offline(nick.trim())); nick = "" }
+        }
+    }
+}
+
 /** Everyone who can play on this phone, as on a PC: who plays, one more, one less. */
 @Composable
 internal fun MainActivity.AccountsPage() = Page(t("Konta", "Accounts")) {
     var remove by remember { mutableStateOf<Account?>(null) }
-    var nick by remember { mutableStateOf("") }
     if (accounts.isEmpty()) Text(t("Nie dodano jeszcze żadnego konta.", "No account has been added yet."), color = Muted, fontSize = 13.sp)
     for (a in accounts) {
         val on = a.uuid == account?.uuid
@@ -81,19 +99,7 @@ internal fun MainActivity.AccountsPage() = Page(t("Konta", "Accounts")) {
             }
         }
     }
-    Card {
-        Heading(Icon.USER, t("Konto Microsoft", "Microsoft account"))
-        Text(t("Oficjalne logowanie. Pozwala grać na serwerach premium.", "The official sign-in. Lets you play on premium servers."), color = Muted, fontSize = 13.sp)
-        Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft"), Modifier.fillMaxWidth()) { signIn() }
-    }
-    Card {
-        Heading(Icon.USER, t("Konto offline", "Offline account"))
-        Text(t("Tylko nick. Działa w trybie jednego gracza i na serwerach offline.", "Only a nick. Works in singleplayer and on offline servers."), color = Muted, fontSize = 13.sp)
-        Field(nick, "Nick") { nick = it.take(16) }
-        Primary(t("Dodaj", "Add"), Modifier.fillMaxWidth()) {
-            if (!starting) work(t("Dodano konto offline.", "The offline account was added."), always = true, after = ::readAccounts) { Accounts.add(this@AccountsPage, Account.offline(nick.trim())); nick = "" }
-        }
-    }
+    AddAccounts()
     remove?.let { a ->
         Dialog(
             t("Usunąć konto ${a.name} z telefonu?", "Remove ${a.name} from the phone?"),
