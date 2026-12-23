@@ -91,7 +91,7 @@ object Options {
             "maxFps" to "60", "renderDistance" to "8", "onboardAccessibility" to "false", "tutorialStep" to "none",
             "lang" to if (polish) "pl_pl" else "en_us",
         ) - read(file).keys
-        // after an unclean end the game would switch itself to OpenGL, which it cannot use here
+        // after an unclean end the game would switch itself to OpenGL, which it cannot use here; versions without these settings skip them
         change(file, first + mapOf("preferredGraphicsBackend" to "\"vulkan\"", "startedCleanly" to "true"))
     }
 }
@@ -135,6 +135,8 @@ object Game {
         val libs = context.applicationInfo.nativeLibraryDir
         val launch = JSONObject(context.assets.open("versions/$version/launch.json").bufferedReader().readText())
         val jars = launch.getJSONArray("classpath")
+        // what an older version needs besides, from the table in tools/assets.mjs
+        fun own(what: String) = launch.getJSONArray(what).let { a -> Array(a.length()) { a.getString(it) } }
         val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:") { Install.place(context.filesDir, profile, jars.getString(it)).path }
         return arrayOf(
             log(context).path, Install.javaDir(context).path, dir.path, "pl/slashclient/boot/Main",
@@ -158,6 +160,7 @@ object Game {
             "-Djna.nosys=true",
             "-DFabricMcEmu=net.minecraft.client.main.Main",
             "-Dminecraft.launcher.brand=SlashClient",
+            *own("jvm"),
             *bridge.toTypedArray(),
             "--",
             // without the real size the game assumes 854x480 and puts every touch in the wrong place
@@ -165,7 +168,7 @@ object Game {
             "--username", account.name, "--uuid", account.uuid.replace("-", ""), "--accessToken", account.token,
             "--xuid", account.xuid, "--clientId", Accounts.CLIENT_ID,
             "--version", launch.getString("version"), "--gameDir", dir.path, "--assetsDir", "$shared/assets",
-            "--assetIndex", launch.getString("assetIndex"), "--versionType", "release", *quick.toTypedArray(),
+            "--assetIndex", launch.getString("assetIndex"), "--versionType", "release", *own("game"), *quick.toTypedArray(),
         )
     }
 

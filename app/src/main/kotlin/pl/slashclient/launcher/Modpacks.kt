@@ -29,7 +29,7 @@ object Modpacks {
                 val other = listOf("neoforge" to "NeoForge", "forge" to "Forge", "quilt-loader" to "Quilt").firstOrNull { needs.has(it.first) }?.second
                 throw Problem(if (other != null) t("Ta paczka jest dla $other. Na telefonie działają tylko paczki dla Fabrica.", "This pack is for $other. Only Fabric packs work on a phone.") else t("Ta paczka nie jest dla Fabrica.", "This pack is not for Fabric."))
             }
-            if (version !in versions) throw Problem(t("Ta paczka jest dla Minecrafta $version. Na telefonie działają: ${versions.joinToString()}.", "This pack is for Minecraft $version. These work on a phone: ${versions.joinToString()}."))
+            Install.unsupported(version, versions)?.let { throw Problem(it) }
 
             val known = mutableMapOf<String, String>()
             val todo = mutableListOf<Pair<GameFile, File>>()

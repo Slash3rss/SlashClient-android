@@ -211,7 +211,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     Card {
         Heading(Icon.ADD, t("Nowy profil", "New profile"))
         Field(name, t("Nazwa", "Name")) { name = it.take(40) }
-        Chips(versions.map { it to it }, version) { version = it }
+        Versions(versions, version) { version = it }
         Primary(t("Utwórz", "Create"), Modifier.fillMaxWidth()) {
             if (!busy()) {
                 choose(Profiles.create(filesDir, name, version))
@@ -237,6 +237,23 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
         )
     }
     pack?.let { k -> AddPack(k, { pack = null }, { progress = it }) { round++ } }
+}
+
+/** Which game a new profile is for: the newest ones at hand, the older ones by their lines behind a switch. */
+@Composable
+private fun MainActivity.Versions(all: List<String>, chosen: String, pick: (String) -> Unit) {
+    val (old, new) = remember { all.partition(Install::older) }
+    var open by remember { mutableStateOf(false) }
+    Chips(new.map { it to it }, chosen, pick)
+    if (old.isEmpty()) return
+    Toggle(t("Starsze wersje", "Older versions"), open) {
+        open = it
+        if (!it && chosen in old) pick(new.first())
+    }
+    if (open) for ((line, list) in Install.lines(old)) {
+        Text("Minecraft $line", color = Muted, fontSize = 13.sp)
+        Chips(list.map { it to it }, chosen, pick)
+    }
 }
 
 /** Asks before a pack becomes a new profile. */
@@ -428,7 +445,8 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
             else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) {
                 if (kind == Kind.MODPACKS) unpack { pack ->
                     val all = Mods.versions(f.project, kind, games)
-                    val v = all.firstOrNull { it.optString("version_type") == "release" } ?: all.firstOrNull() ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
+                    // authors also update their packs for older games, so the newest file is not always for the newest game
+                    val v = Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games) ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
                     Mods.download(v, pack, kind.end)
                 }
                 else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, profile, kind, f.project) }

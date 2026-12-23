@@ -309,9 +309,16 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun askDownload() {
+        Install.unsupported(version, Install.versions(this))?.let { message = it; return }
         lifecycleScope.launch {
             val (left, lacks) = withContext(Dispatchers.IO) {
-                Install.missing(this@MainActivity, profile).sumOf { it.size } to Game.lacks()
+                try {
+                    Install.fetchIndex(this@MainActivity, profile)
+                } catch (e: IOException) {
+                    android.util.Log.i("SlashClient", "index: $e") // the download itself will say what is wrong
+                }
+                // from 1.20 to 26.1 the game does not know Vulkan
+                Install.missing(this@MainActivity, profile).sumOf { it.size } to if (Install.versionOrder.compare(version, "26.2") < 0) "" else Game.lacks()
             }
             val start = {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -567,11 +574,13 @@ class MainActivity : ComponentActivity() {
                         Title(profile.name, 28.sp)
                         if (profile.name != "Minecraft $version") Text("Minecraft $version", color = Muted, fontWeight = FontWeight.Bold)
                         val s = state
+                        val unsupported = remember(version) { Install.unsupported(version, Install.versions(this@MainActivity)) }
                         val status = when {
                             s is Install.State.Working -> if (s.total == 0L) t("Przygotowanie…", "Preparing…") else t("Pobieranie: ${s.done shr 20} z ${s.total shr 20} MB", "Downloading: ${s.done shr 20} of ${s.total shr 20} MB")
                             s is Install.State.Failed -> s.message
                             starting -> t("Uruchamianie…", "Starting…")
                             !loaded -> ""
+                            unsupported != null -> unsupported
                             account == null -> t("Zaloguj się kontem Microsoft, na którym masz Minecrafta.", "Sign in with the Microsoft account that owns Minecraft.")
                             ready -> t("Gotowe do gry", "Ready to play")
                             else -> t("Dotknij GRAJ, a pobierzemy to, czego brakuje.", "Tap PLAY and we will download what is missing.")

@@ -20,10 +20,14 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONObject
 
-/** One line of a version's files.txt: everything the game needs, with its hash, listed when the app was built. */
+/** One line of a version's files.txt: what the game needs, with its hash, listed when the app was built. */
 class GameFile(line: String) {
     val sha1: String
     val size: Long
@@ -49,12 +53,28 @@ object Install {
 
     val state = MutableStateFlow<State>(State.Idle)
 
+    /** The one switch for versions before 26.3. They want GLFW and OpenGL, so until ours work here, nobody is offered them. */
+    const val OLDER = false
+
+    fun older(version: String) = versionOrder.compare(version, "26.3") < 0
+
     /** Game versions this app can start, the newest first. */
-    fun versions(context: Context) = context.assets.list("versions")!!.sortedWith(compareByDescending(versionOrder) { it })
+    fun versions(context: Context) = context.assets.list("versions")!!.filter { OLDER || !older(it) }.sortedWith(compareByDescending(versionOrder) { it })
+
+    /** What to tell a player whose profile, modpack or copy is for a version this app cannot start; null when it can. */
+    fun unsupported(version: String, versions: List<String>) = when {
+        version in versions -> null
+        older(version) -> t("Minecraft $version jeszcze nie działa na telefonie. Na razie działają: ${versions.joinToString()}.", "Minecraft $version does not work on a phone yet. For now these do: ${versions.joinToString()}.")
+        else -> t("Ta wersja launchera nie zna Minecrafta $version. Na telefonie działają: ${versions.joinToString()}.", "This version of the launcher does not know Minecraft $version. These work on a phone: ${versions.joinToString()}.")
+    }
+
+    /** Versions under the name of their line, like 1.21 or 26, so that a long list can be read. */
+    fun lines(versions: List<String>) = versions.groupBy { v -> v.split('.').let { if (it[0] == "1") "1.${it.getOrElse(1) { "" }}" else it[0] } }
 
     val versionOrder = Comparator<String> { a, b ->
-        val x = a.split('.').map { it.toInt() }
-        val y = b.split('.').map { it.toInt() }
+        // a pack can name a snapshot, like 25w14a
+        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
         (0 until maxOf(x.size, y.size)).map { (x.getOrElse(it) { 0 }).compareTo(y.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: 0
     }
 
@@ -73,7 +93,23 @@ object Install {
     )
     fun javaDir(context: Context) = File(context.filesDir, "jre")
 
-    fun files(context: Context, version: String) = context.assets.open("versions/$version/files.txt").bufferedReader().readLines().filter { it.isNotBlank() }.map(::GameFile)
+    private fun listed(context: Context, version: String) = context.assets.open("versions/$version/files.txt").bufferedReader().readLines().filter { it.isNotBlank() }.map(::GameFile)
+    private fun GameFile.isIndex() = path.startsWith("assets/indexes/")
+
+    /** Everything a version needs; before its index is here (fetchIndex), without the sounds, languages and the like. */
+    fun files(context: Context, version: String) = listed(context, version).let { all -> all + all.filter { it.isIndex() }.flatMap { objects(File(shared(context), it.path), it.size) } }
+
+    /** The files in Mojang's index, whose own hash came with the app: it names each by its hash and size. */
+    fun objects(index: File, size: Long): List<GameFile> {
+        if (index.length() != size) return emptyList()
+        val all = JSONObject(index.readText()).getJSONObject("objects")
+        return all.keys().asSequence().map { name -> all.getJSONObject(name).let { it.getString("hash") to it.getLong("size") } }.distinct()
+            .map { (hash, bytes) -> "${hash.take(2)}/$hash".let { GameFile("$hash $bytes assets/objects/$it https://resources.download.minecraft.net/$it") } }.toList()
+    }
+
+    @Synchronized
+    fun fetchIndex(context: Context, profile: Profile) =
+        missing(context.filesDir, profile, listed(context, profile.version).filter { it.isIndex() }).forEach { download(it, place(context.filesDir, profile, it.path)) {} }
 
     /** A file gets its name only after its hash was checked, so its size is enough to know it is whole. */
     fun missing(files: File, profile: Profile, list: List<GameFile>) = list.filter { place(files, profile, it.path).length() != it.size }
@@ -83,6 +119,8 @@ object Install {
     /** Downloads what is missing and unpacks Java; blocks until done. Interrupted, it goes on from the last whole file. */
     fun run(context: Context, profile: Profile) {
         val dir = profile.dir
+        unsupported(profile.version, versions(context))?.let { throw Problem(it) }
+        fetchIndex(context, profile)
         val files = files(context, profile.version)
         val todo = missing(context, profile)
         val left = todo.sumOf { it.size }
@@ -102,7 +140,11 @@ object Install {
         // an older Fabric API of ours next to the new one would stop the game
         val ours = files.map { place(context.filesDir, profile, it.path) }.toSet()
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
-        copyAsset(context, "versions/${profile.version}/slashclient-hud.jar", File(dir, "mods/slashclient-hud.jar"))
+        val hud = File(dir, "mods/slashclient-hud.jar")
+        // a version for which our mod was not built starts without it
+        if ("hud.txt" in context.assets.list("versions/${profile.version}")!!) {
+            putHud(context.assets.open("hud.zip"), context.assets.open("versions/${profile.version}/hud.txt").bufferedReader().use { it.readLines() }, hud)
+        } else hud.delete()
         copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
         inherit(context, profile, listOf("options.txt", "servers.dat", "config/slashclient-hud.json"))
         marker(dir).writeText(build(context))
@@ -120,8 +162,33 @@ object Install {
         }
     }
 
+    /** Our mod's jar out of the parts that all versions share: `list` has a part's name in the zip and its path in the jar. */
+    fun putHud(parts: InputStream, list: List<String>, to: File) {
+        val paths = list.groupBy({ it.substringBefore(' ') }, { it.substringAfter(' ') })
+        to.parentFile!!.mkdirs()
+        val part = File(to.path + ".part")
+        var left = paths.size
+        ZipInputStream(parts.buffered()).use { zip ->
+            ZipOutputStream(part.outputStream().buffered()).use { out ->
+                out.setLevel(Deflater.BEST_SPEED)
+                while (left > 0) {
+                    val e = zip.nextEntry ?: throw IOException("parts of our mod missing: $left")
+                    val here = paths[e.name] ?: continue
+                    val bytes = zip.readBytes()
+                    for (path in here) {
+                        out.putNextEntry(ZipEntry(path))
+                        out.write(bytes)
+                        out.closeEntry()
+                    }
+                    left--
+                }
+            }
+        }
+        part.replace(to)
+    }
+
     /** Everything is on the phone and from this version of the app. */
-    fun ready(context: Context, profile: Profile) = javaReady(context) && marker(profile.dir).let { it.exists() && it.readText() == build(context) } &&
+    fun ready(context: Context, profile: Profile) = profile.version in versions(context) && javaReady(context) && marker(profile.dir).let { it.exists() && it.readText() == build(context) } &&
         missing(context, profile).isEmpty()
 
     private fun marker(dir: File) = File(dir, "installed")

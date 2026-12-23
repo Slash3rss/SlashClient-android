@@ -27,6 +27,10 @@ object Crash {
         if (Regex("(?i)duplicate mods? found|found duplicate mod").containsMatchIn(log)) return t("Ten sam mod jest dodany dwa razy. Usuń starszą kopię w zakładce Mody.", "The same mod is there twice. Delete the older copy under Mods.")
         if (Regex("zip END header not found|ZipException|Invalid or corrupt jarfile").containsMatchIn(log)) return t("Plik jednego z modów jest uszkodzony. Usuń ostatnio dodany mod i dodaj go jeszcze raz.", "The file of one of the mods is damaged. Delete the mod you added last and add it again.")
         if (Regex("No space left on device|ENOSPC").containsMatchIn(log)) return t("W telefonie zabrakło miejsca.", "The phone ran out of space.")
+        if (Regex("No supported graphics backend was found|Failed to initialize GLFW|GLFW error [^\\n]*\\s+Please make sure you have up-to-date drivers").containsMatchIn(log)) return t(
+            "Ta wersja Minecrafta nie umie rysować na układzie graficznym tego telefonu. Spróbuj profilu z inną wersją gry.",
+            "This version of Minecraft cannot draw with this phone's graphics chip. Try a profile with another version of the game.",
+        )
         if (Regex("VK_ERROR_DEVICE_LOST|ErrorDeviceLost").containsMatchIn(log)) return t("Układ graficzny telefonu przestał odpowiadać. Zmniejsz rozdzielczość gry i zasięg renderowania.", "The phone's graphics chip stopped answering. Lower the game's resolution and the render distance.")
         return null
     }
