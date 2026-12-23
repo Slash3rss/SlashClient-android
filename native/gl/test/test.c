@@ -187,6 +187,17 @@ int main(int argc, char** argv) {
         CHECK(SAME(off, 0, 255, 255), "no depth test, %s %d %d %d", i ? "window" : "texture", off[0], off[1], off[2]);
     }
     BindFramebuffer(GL_FRAMEBUFFER, fbo[0]); Enable(GL_DEPTH_TEST);
+    // 1.20 maps buffers for writing only; on a graphics card with its own memory that gave nothing and ended the game
+    static unsigned char bytes7[65536];
+    memset(bytes7, 7, sizeof bytes7);
+    GLuint plain; GenBuffers(1, &plain); BindBuffer(GL_ARRAY_BUFFER, plain); BufferData(GL_ARRAY_BUFFER, sizeof bytes7, bytes7, GL_STATIC_DRAW); Finish();
+    unsigned char* w = MapBuffer(GL_ARRAY_BUFFER, 0x88B9 /* WRITE_ONLY */);
+    CHECK(w, "glMapBuffer for writing");
+    if (w) { w[100] = 9; UnmapBuffer(GL_ARRAY_BUFFER); }
+    unsigned char* back = MapBufferRange(GL_ARRAY_BUFFER, 99, 3, GL_MAP_READ_BIT);
+    CHECK(back && back[0] == 7 && back[1] == 9 && back[2] == 7, "only the written byte changed %d %d %d", back ? back[0] : -1, back ? back[1] : -1, back ? back[2] : -1);
+    if (back) UnmapBuffer(GL_ARRAY_BUFFER);
+    BindBuffer(GL_ARRAY_BUFFER, vbo);
     // both are missing on Mali: they may do nothing, but must not end the game
     PolygonMode(GL_FRONT_AND_BACK, LINE); Enable(0x0BF2 /* COLOR_LOGIC_OP */); LogicOp(0x150B /* OR_REVERSE */);
     DrawArraysInstanced(GL_TRIANGLES, 0, 3, 2); Finish();
@@ -212,6 +223,21 @@ int main(int argc, char** argv) {
         CHECK(SAME(drawn, 0, 255, 255), "copied picture, upright %d %d %d", drawn[0], drawn[1], drawn[2]);
         AImage_delete(image);
     }
+    // Android takes the window in the middle of a picture, and the game goes back and forth between its own picture and the
+    // window: that destroyed the window's views twice and ended the game soon after
+    for (int i = 0; i < 12; i++) {
+        AImageReader* gone; ANativeWindow* lost;
+        if (AImageReader_newWithUsage(640, 360, AIMAGE_FORMAT_RGBA_8888, use, 4, &gone)) break;
+        AImageReader_getWindow(gone, &lost);
+        slashgl_window(c, lost);
+        for (int f = 0; f < 4; f++) {
+            if (f == 2) AImageReader_delete(gone);
+            for (int k = 0; k < 2; k++) { BindFramebuffer(GL_FRAMEBUFFER, 0); Clear(GL_COLOR_BUFFER_BIT); BindFramebuffer(GL_FRAMEBUFFER, fbo[0]); DrawArraysInstanced(GL_TRIANGLES, 0, 3, 2); }
+            slashgl_swap(c);
+        }
+        slashgl_window(c, NULL);
+    }
+    Finish(); CHECK(GetError() == 0, "lived through 12 lost windows");
     // the player leaves the game and comes back to a new window
     slashgl_window(c, NULL);
     BindFramebuffer(GL_FRAMEBUFFER, 0); Clear(GL_COLOR_BUFFER_BIT); slashgl_swap(c);
