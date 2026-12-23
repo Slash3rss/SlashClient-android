@@ -8,9 +8,9 @@ dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launch
 
 1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs`
 2. `bash tools/fetch-sources.sh`
-3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`)
+3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`), potem `bash native/gl/build.sh arm64-v8a` – OpenGL dla starszych wersji gry
    i `tools/turnip.sh` (na Linuksie): `libvulkan_freedreno.so` do `app/src/main/jniLibs/arm64-v8a`
-4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` (z `hud/build-all.sh` launchera na PC: `hud/build/bundle`)
+4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` (z `hud/build-all.sh` launchera na PC: `hud/build/bundle`) – wersje gry są w `VERSIONS` na górze skryptu
 5. `./gradlew testDebugUnitTest assembleDebug -Pabi=arm64-v8a`
 
 Emulator: `bash tools/emulator-layer/build.sh <numer>` (brakujące rozszerzenie Vulkana), potem `bash tools/play.sh`
@@ -23,7 +23,7 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 
 - `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
 - starsze wersje (26.2–1.20.1): pliki i mod są w `tools/assets.mjs` (`VERSIONS`), a to, co zmienić w bibliotekach i opcjach, w tabeli `FIXES`;
-  gracz zobaczy je po ustawieniu `Install.OLDER = true`, gdy będą działać okno (GLFW) i OpenGL. Java 25 uruchamia je wszystkie
+  gracz zobaczy je po ustawieniu `Install.OLDER = true`. Java 25 uruchamia je wszystkie; okno i biblioteki: `docs/starsze-wersje.md`
 - mod leży w `hud.zip` raz dla wszystkich wersji, a telefon składa z niego jar (`Install.putHud`); wersja bez zbudowanego jara startuje bez moda
 - `ProfilePack.kt` – profil w pliku `.mrpack`, wspólnym z launcherem na PC; `Crash.kt` – powód awarii z logu; `PlayTime.kt` – czas gry;
   `Storage.kt` – zajęte miejsce i nieużywane wersje gry
@@ -35,6 +35,8 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 - `boot/` – startuje w Javie przed grą i zamienia adresy serwerów (SRV), których Android nie umie znaleźć
 - `native/game.cpp` – uruchamia Javę w wątku SDL; `native/vulkan.cpp` – prostuje obraz i podstawia nowe okno po powrocie
 - `Driver.kt` – telefony z Adreno, których sterownik nie zna Vulkana 1.2, rysują grę sterownikiem Turnip z naszej paczki; reszta używa swojego
+- `native/gl/` – OpenGL dla wersji gry sprzed 26.3: Mesa (sterownik Zink) zamienia go na Vulkana telefonu, `slashgl.h` to jej interfejs;
+  próba bez gry: `bash native/gl/test/run.sh x86_64 emulator-5590`
 - `native/aligned.h` – Android odmawia pamięci z wyrównaniem poniżej 8 bajtów
 
 ## Cudze części i ich licencje
@@ -44,7 +46,7 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 | SDL3 (także `app/src/main/java/org/libsdl`, ze zmianami oznaczonymi „SlashClient”) | zlib |
 | LWJGL 3.4.3 | BSD-3-Clause |
 | libffi, SPIRV-Cross, shaderc | MIT, Apache-2.0, Apache-2.0 |
-| Mesa 25.1.9 (Turnip, `libvulkan_freedreno.so`) | MIT |
+| Mesa 25.1.9 (Turnip, `libvulkan_freedreno.so`, i OpenGL przez Vulkana, `libslashgl.so`; zmiany w `native/gl/mesa.patch`) | MIT |
 | libadrenotools | BSD-2-Clause |
 | FreeType | FTL |
 | OpenAL Soft | LGPL-2.0 (osobna biblioteka, da się podmienić) |
