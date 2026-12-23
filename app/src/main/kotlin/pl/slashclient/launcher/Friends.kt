@@ -216,7 +216,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             val clan by s.clans.state.collectAsState()
             if (me != null) OwnFace(me, state)
             Column(Modifier.weight(1f)) {
-                Nick(me?.name ?: "SlashClient", me?.rank, clan?.clan?.tag.orEmpty())
+                Nick(me?.name ?: "SlashClient", me?.rank, clan?.clan?.takeUnless { it.tagHidden }?.tag.orEmpty())
                 Text(if (state.connected) "@${me?.handle} · ${statusName(state.status)}" else t("Łączenie…", "Connecting…"), color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Tool(Icon.SETTINGS, t("Konto i czat", "Account and chat")) { screen = MainActivity.Screen.ACCOUNT }
