@@ -5,6 +5,7 @@
 // game keeps the surface it got at the start, so every call about that surface is passed on to the newest one.
 #include <android/log.h>
 #include <dlfcn.h>
+#include <stdlib.h>
 #include <string.h>
 #include <mutex>
 #include <unordered_map>
@@ -91,13 +92,14 @@ static VKAPI_ATTR VkResult VKAPI_CALL quietExtensions(const char* layer, uint32_
     return r;
 }
 
-// Cheaper phones and tablets (Mali-G57) lack three things the game refuses to start without, though it can do without them:
+// Cheaper phones and tablets (Mali-G57) lack a few things the game refuses to start without, though it can do without them:
 // - VK_EXT_vertex_attribute_divisor: the game only ever asks for a step of 1, which is what Vulkan does anyway;
 // - multiDrawIndirect: many draws in one call, which are the same as that many calls with one draw.
 // - VK_KHR_push_descriptor (only 26.3 asks for it): what a draw reads, given right in the list of commands. We write it
 //   into an ordinary descriptor set instead.
+// - fillModeNonSolid (only 26.2 insists on it): surfaces drawn as wires, which only its debugging does. They come out filled.
 // So the game is told they are there, the driver is not asked for them, and the calls below make up for it.
-static bool ownDivisor, ownMulti, ownPush;
+static bool ownDivisor, ownMulti, ownPush, ownFill;
 static PFN_vkGetPhysicalDeviceProperties2 properties2;
 static PFN_vkCreateDescriptorSetLayout createSetLayout;
 static PFN_vkCreatePipelineLayout createPipelineLayout;
@@ -126,7 +128,8 @@ static void learn(VkPhysicalDevice d) {
         VkPhysicalDeviceFeatures f;
         ((PFN_vkGetPhysicalDeviceFeatures)realInstance()(instance, "vkGetPhysicalDeviceFeatures"))(d, &f);
         ownMulti = !f.multiDrawIndirect;
-        if (ownDivisor || ownMulti || ownPush) __android_log_print(ANDROID_LOG_INFO, "SlashGame", "Vulkan: we make up for%s%s%s", ownDivisor ? " vertex_attribute_divisor" : "", ownMulti ? " multiDrawIndirect" : "", ownPush ? " push_descriptor" : "");
+        ownFill = !f.fillModeNonSolid && getenv("SLASH_GLFW"); // set by native/glfw; the newer versions do without
+        if (ownDivisor || ownMulti || ownPush || ownFill) __android_log_print(ANDROID_LOG_INFO, "SlashGame", "Vulkan: we make up for%s%s%s%s", ownDivisor ? " vertex_attribute_divisor" : "", ownMulti ? " multiDrawIndirect" : "", ownPush ? " push_descriptor" : "", ownFill ? " fillModeNonSolid" : "");
     });
 }
 static VKAPI_ATTR VkResult VKAPI_CALL fullExtensions(VkPhysicalDevice d, const char* layer, uint32_t* n, VkExtensionProperties* out) {
@@ -151,6 +154,7 @@ static VKAPI_ATTR void VKAPI_CALL fullFeatures(VkPhysicalDevice d, VkPhysicalDev
     learn(d);
     features2(d, out);
     if (ownMulti) out->features.multiDrawIndirect = VK_TRUE;
+    if (ownFill) out->features.fillModeNonSolid = VK_TRUE;
     for (auto* s = (VkBaseOutStructure*)out->pNext; ownDivisor && s; s = s->pNext) {
         if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT) ((VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT*)s)->vertexAttributeInstanceRateDivisor = VK_TRUE;
     }
@@ -167,20 +171,22 @@ static VKAPI_ATTR VkResult VKAPI_CALL plainDevice(VkPhysicalDevice d, const VkDe
     copy.enabledExtensionCount = (uint32_t)names.size();
     copy.ppEnabledExtensionNames = names.data();
     VkPhysicalDeviceFeatures plain;
-    if (ownMulti && info->pEnabledFeatures) {
+    if ((ownMulti || ownFill) && info->pEnabledFeatures) {
         plain = *info->pEnabledFeatures;
-        plain.multiDrawIndirect = VK_FALSE;
+        if (ownMulti) plain.multiDrawIndirect = VK_FALSE;
+        if (ownFill) plain.fillModeNonSolid = VK_FALSE;
         copy.pEnabledFeatures = &plain;
     }
     // the list of wishes is the game's own: changed for this one call and put back
     VkPhysicalDeviceFeatures2* wish = nullptr;
     VkBaseOutStructure *before = (VkBaseOutStructure*)&copy, *from = nullptr, *divisor = nullptr;
-    VkBool32 was = VK_FALSE;
+    VkPhysicalDeviceFeatures was;
     for (auto* s = (VkBaseOutStructure*)copy.pNext; s; s = s->pNext) {
-        if (ownMulti && s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) {
+        if ((ownMulti || ownFill) && s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) {
             wish = (VkPhysicalDeviceFeatures2*)s;
-            was = wish->features.multiDrawIndirect;
-            wish->features.multiDrawIndirect = VK_FALSE;
+            was = wish->features;
+            if (ownMulti) wish->features.multiDrawIndirect = VK_FALSE;
+            if (ownFill) wish->features.fillModeNonSolid = VK_FALSE;
         }
         if (ownDivisor && s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT) {
             from = before;
@@ -191,14 +197,20 @@ static VKAPI_ATTR VkResult VKAPI_CALL plainDevice(VkPhysicalDevice d, const VkDe
     if (divisor) from->pNext = divisor->pNext;
     VkResult r = createDevice(d, &copy, a, out);
     if (divisor) from->pNext = divisor;
-    if (wish) wish->features.multiDrawIndirect = was;
+    if (wish) wish->features = was;
     return r;
 }
 static VKAPI_ATTR VkResult VKAPI_CALL plainPipelines(VkDevice d, VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* a, VkPipeline* out) {
     std::vector<VkGraphicsPipelineCreateInfo> copy(infos, infos + n);
     std::vector<VkPipelineVertexInputStateCreateInfo> inputs(n);
+    std::vector<VkPipelineRasterizationStateCreateInfo> fills(n);
     for (uint32_t i = 0; i < n; i++) {
-        if (!copy[i].pVertexInputState) continue;
+        if (ownFill && copy[i].pRasterizationState) {
+            fills[i] = *copy[i].pRasterizationState;
+            fills[i].polygonMode = VK_POLYGON_MODE_FILL;
+            copy[i].pRasterizationState = &fills[i];
+        }
+        if (!ownDivisor || !copy[i].pVertexInputState) continue;
         inputs[i] = *copy[i].pVertexInputState;
         auto* s = (const VkPipelineVertexInputDivisorStateCreateInfoEXT*)inputs[i].pNext;
         if (!s || s->sType != VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO_EXT) continue;
@@ -330,7 +342,7 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL ourDeviceProc(VkDevice d, const 
     SWAP("vkCreateSwapchainKHR", createSwapchain, nowCreateSwapchain)
     SWAP("vkQueuePresentKHR", present, finePresent)
     SWAP("vkAcquireNextImageKHR", acquire, fineAcquire)
-    if (ownDivisor) SWAP("vkCreateGraphicsPipelines", createPipelines, plainPipelines)
+    if (ownDivisor || ownFill) SWAP("vkCreateGraphicsPipelines", createPipelines, plainPipelines)
     if (ownMulti) SWAP("vkCmdDrawIndirect", drawIndirect, eachIndirect)
     if (ownMulti) SWAP("vkCmdDrawIndexedIndirect", drawIndexedIndirect, eachIndexedIndirect)
     return real;

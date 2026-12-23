@@ -9,10 +9,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import java.io.File
 import java.time.LocalDate
 import java.util.Locale
@@ -75,6 +77,7 @@ class GameActivity : SDLActivity() {
         super.onCreate(state)
         controls = TouchControls(this, scale)
         addContentView(controls, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (settings.heat) addContentView(HeatLine(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     }
 
     /** native/boot's Java reads it for every server lookup. Link-local servers need a network name Java does not know. */

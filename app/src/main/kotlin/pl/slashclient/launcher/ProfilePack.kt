@@ -143,7 +143,7 @@ object ProfilePack {
             val other = listOf("neoforge" to "NeoForge", "forge" to "Forge", "quilt-loader" to "Quilt").firstOrNull { needs.has(it.first) }?.second
             if (other != null) throw Problem(t("Ten profil jest dla $other. Na telefonie działają tylko profile z Fabric.", "This profile is for $other. Only Fabric profiles work on a phone."))
             val version = needs.getString("minecraft")
-            if (version !in versions) throw Problem(t("Ten profil jest dla Minecrafta $version. Na telefonie działają: ${versions.joinToString()}.", "This profile is for Minecraft $version. These work on a phone: ${versions.joinToString()}."))
+            Install.unsupported(version, versions)?.let { throw Problem(it) }
             val links = index.getJSONArray("files").each().filter { it.optJSONObject("env")?.optString("client") != "unsupported" && !ours(it.getString("path")) }
             val inside = zip.entries().asSequence().filter { !it.isDirectory }.toList()
             val packed = inside.map { it.name.replace('\\', '/') }.filter { "overrides/" in it }.map { it.substringAfter("overrides/") }

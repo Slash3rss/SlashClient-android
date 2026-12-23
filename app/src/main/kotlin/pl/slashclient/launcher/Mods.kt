@@ -112,6 +112,13 @@ object Mods {
             .map { Found(it.getString("project_id"), it.getString("title"), it.optString("description"), it.optString("author"), it.optString("icon_url"), it.optLong("downloads")) }
     }
 
+    /** What these projects are, for the ones that friends use; in the order asked. */
+    fun named(projects: List<String>): List<Found> {
+        if (projects.isEmpty()) return emptyList()
+        val all = JSONArray(ask("/projects?ids=${enc(JSONArray(projects).toString())}")).objects().associateBy { it.getString("id") }
+        return projects.mapNotNull(all::get).map { Found(it.getString("id"), it.getString("title"), it.optString("description"), "", it.text("icon_url"), it.optLong("downloads")) }
+    }
+
     /** Modrinth projects added from here: project -> the mod's id or the pack's file name. */
     private fun added(profile: Profile) = try {
         JSONObject(File(profile.dir, "modrinth.json").readText())
@@ -137,6 +144,10 @@ object Mods {
     /** Versions of a project for these versions of the game, the newest first. */
     fun versions(project: String, kind: Kind, games: List<String>): List<JSONObject> =
         JSONArray(ask("/project/$project/version?game_versions=${enc(JSONArray(games).toString())}&loaders=${enc(JSONArray(listOf(kind.loader)).toString())}")).objects()
+
+    /** The newest file for the newest of these games; `games` go from the newest too. */
+    fun forNewest(versions: List<JSONObject>, games: List<String>) =
+        versions.minByOrNull { v -> v.getJSONArray("game_versions").let { a -> (0 until a.length()).minOfOrNull { games.indexOf(a.getString(it)).let { i -> if (i < 0) games.size else i } } ?: games.size } }
 
     /** Downloads a version's main file into `to`, checked with its hash; returns the name it had. */
     fun download(version: JSONObject, to: File, end: String): String {

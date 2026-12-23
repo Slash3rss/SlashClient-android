@@ -33,7 +33,7 @@ struct GLFWgammaramp { unsigned short *red, *green, *blue; unsigned int size; };
 struct GLFWimage { int width, height; unsigned char* pixels; };
 struct GLFWwindow;
 struct GLFWmonitor { void* user; };
-struct GLFWcursor { SDL_Cursor* sdl; };
+struct GLFWcursor { SDL_Cursor* sdl; bool text; };
 struct GLFWgamepadstate { unsigned char buttons[15]; float axes[6]; };
 using Proc = void (*)();
 using ErrorFn = void (*)(int, const char*);
@@ -55,7 +55,7 @@ using CandidateFn = void (*)(GLFWwindow*, int, int, int, int);
 struct GLFWwindow {
     SDL_Window* sdl = nullptr;
     void* context = nullptr;         // from slashgl_create, NULL for Vulkan
-    ANativeWindow* surface = nullptr; // what the context draws on; kept alive while it does
+    ANativeWindow* surface = nullptr; // what the game draws on; kept alive while it does
     std::map<int, int> hints;
     std::string title;
     void* user = nullptr;
@@ -63,9 +63,11 @@ struct GLFWwindow {
     bool close = false, tellSize = false;
     int cursorMode = CURSOR_NORMAL;
     double x = 0, y = 0, backX = 0, backY = 0;
-    // whether a text field waits, when the game tells (26.x), and when the player last left the world for a menu
-    bool imeKnown = false, ime = false;
-    Uint64 freed = 0;
+    // what is known about a text field waiting for letters, see expectText
+    bool imeKnown = false, imeAsked = false, ime = false, overText = false, chat = false;
+    int letters = -1; // what SDL was told last
+    int lastKey = 0;
+    Uint64 lastKeyAt = 0;
     std::map<int, int> modes;
     unsigned char keys[KEY_LAST + 1] = {}, buttons[8] = {};
     Int2Fn onPos = nullptr, onSize = nullptr, onFramebuffer = nullptr;
@@ -186,20 +188,24 @@ static int modsNow() {
     return !!(m & SDL_KMOD_SHIFT) | !!(m & SDL_KMOD_CTRL) << 1 | !!(m & SDL_KMOD_ALT) << 2 | !!(m & SDL_KMOD_GUI) << 3;
 }
 
-// Letters from the phone's keyboard come only while SDL "expects text", and the launcher shows that keyboard for the field
-// SDL names (TouchControls). 26.x tells when a text field waits, but not where it is: right after leaving the world it is
-// the chat's, at the bottom, which opens the keyboard at once; anywhere else a tap does. Older versions tell nothing:
-// letters are let through in every menu and the keyboard button brings the keyboard up.
+// Letters from the phone's keyboard come only while SDL "expects text", and the launcher brings that keyboard up for a tap
+// on the field SDL names (TouchControls). 26.x tells whether a text field waits (glfwGetInputMode); older versions do not,
+// so there letters are let through in every menu. None tells where the field is, but from 1.21.11 on the cursor over one
+// turns into the text cursor, so a tap finds it. The chat is at the bottom, where the keyboard opens at once.
 static void expectText(GLFWwindow* w) {
-    if (w->imeKnown ? !w->ime : w->cursorMode == CURSOR_DISABLED) {
+    int height = 0;
+    SDL_GetWindowSize(w->sdl, nullptr, &height);
+    bool on = w->cursorMode != CURSOR_DISABLED && (!w->imeKnown || w->ime);
+    SDL_Rect field{};
+    if (w->chat) field = {0, height * 92 / 100, 1, height * 8 / 100};
+    else if (w->overText) field = {0, (int)w->y, 1, 1};
+    int letters = on ? field.y : -1;
+    if (letters == w->letters) return;
+    w->letters = letters;
+    if (!on) {
         SDL_StopTextInput(w->sdl);
         return;
     }
-    int width = 0, height = 0;
-    SDL_GetWindowSize(w->sdl, &width, &height);
-    bool chat = w->freed && SDL_GetTicks() - w->freed < 500;
-    SDL_Rect field{0, 0, width, w->imeKnown ? height : 0};
-    if (w->imeKnown && chat) field = {0, height * 92 / 100, width, height * 8 / 100};
     SDL_SetTextInputArea(w->sdl, &field, 0);
     SDL_StartTextInput(w->sdl);
 }
@@ -263,6 +269,10 @@ static void handle(const SDL_Event& e) {
         int key = keyOf()[e.key.scancode];
         int action = !e.key.down ? 0 : e.key.repeat ? 2 : 1;
         if (key >= 0) w->keys[key] = e.key.down;
+        if (e.key.down) {
+            w->lastKey = key;
+            w->lastKeyAt = SDL_GetTicks();
+        }
         if (w->onKey) w->onKey(w, key, e.key.scancode, action, modsNow());
         break;
     }
@@ -281,7 +291,14 @@ static void handleAll() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) handle(e);
     if (GLFWwindow* w = only) {
-        if (w->context) drawOn(w, surfaceNow(w));
+        if (ANativeWindow* now = surfaceNow(w); now != w->surface && (now || w->context)) {
+            drawOn(w, now);
+            if (!w->context) {
+                // 26.2 gives up its lost Vulkan surface until the window grows again, as one brought back on a desktop does
+                if (w->onFramebuffer) w->onFramebuffer(w, 0, 0);
+                w->tellSize = true;
+            }
+        }
         if (w->tellSize) {
             w->tellSize = false;
             int x, y;
@@ -290,6 +307,10 @@ static void handleAll() {
             SDL_GetWindowSizeInPixels(w->sdl, &x, &y);
             if (only == w && w->onFramebuffer) w->onFramebuffer(w, x, y);
         }
+        if (w->imeAsked) w->ime = true;
+        w->imeAsked = false;
+        if (w->onIme) w->onIme(w);
+        expectText(w);
     }
 }
 
@@ -305,6 +326,7 @@ API int glfwInit() {
     // the launcher's buttons decide about the keyboard on the screen, SDL would show it with every text field
     SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
     if (!SDL_Init(SDL_INIT_VIDEO)) return fail(PLATFORM_ERROR, std::string("SDL: ") + SDL_GetError()), 0;
+    setenv("SLASH_GLFW", "1", 1); // for native/vulkan.cpp
     SDL_AddEventWatch(leaving, nullptr);
     startTime = SDL_GetPerformanceCounter();
     defaults();
@@ -421,8 +443,8 @@ API GLFWwindow* glfwCreateWindow(int width, int height, const char* title, GLFWm
     w->title = title;
     w->hints = hints;
     w->monitor = monitor;
+    ANativeWindow* surface = surfaceNow(w);
     if (opengl) {
-        ANativeWindow* surface = surfaceNow(w);
         w->context = gl.create(surface, hints[VERSION_MAJOR], hints[VERSION_MINOR], hints[PROFILE] == CORE_PROFILE, share ? share->context : nullptr);
         if (!w->context) {
             const char* why = gl.error();
@@ -430,8 +452,8 @@ API GLFWwindow* glfwCreateWindow(int width, int height, const char* title, GLFWm
             delete w;
             return fail(VERSION_UNAVAILABLE, why ? why : "No such OpenGL"), nullptr;
         }
-        if ((w->surface = surface)) ANativeWindow_acquire(surface);
     }
+    if ((w->surface = surface)) ANativeWindow_acquire(surface);
     int realWidth, realHeight;
     SDL_GetWindowSize(w->sdl, &realWidth, &realHeight);
     w->tellSize = realWidth != width || realHeight != height;
@@ -519,10 +541,7 @@ ON(Preedit, PreeditFn, onPreedit)
 ON(PreeditCandidate, CandidateFn, onCandidate)
 API VoidFn glfwSetIMEStatusCallback(GLFWwindow* w, VoidFn f) {
     // only a game that tells when it wants text asks for this
-    if (f && !w->imeKnown) {
-        w->imeKnown = true;
-        expectText(w);
-    }
+    if (f) w->imeKnown = true;
     return std::exchange(w->onIme, f);
 }
 
@@ -545,14 +564,19 @@ API void glfwPostEmptyEvent() {
     SDL_PushEvent(&e);
 }
 
+// "IME" is the player's own switch on a keyboard for Chinese and the like, which 26.x never turns on, but it asks for it
+// after every status callback and, when no text field waits, turns it off at once. So it is always told "on", at every
+// look at the events: when no "off" follows, a field waits.
 API int glfwGetInputMode(GLFWwindow* w, int what) {
-    return what == CURSOR ? w->cursorMode : what == IME ? w->ime : w->modes[what];
+    if (what == IME) return w->imeAsked = true;
+    return what == CURSOR ? w->cursorMode : w->modes[what];
 }
 API void glfwSetInputMode(GLFWwindow* w, int what, int value) {
     if (what == IME) {
         w->imeKnown = true;
+        w->imeAsked = false;
         w->ime = value;
-        return expectText(w);
+        return;
     }
     if (what != CURSOR) {
         w->modes[what] = value;
@@ -565,10 +589,12 @@ API void glfwSetInputMode(GLFWwindow* w, int what, int value) {
     if (now) {
         w->backX = w->x;
         w->backY = w->y;
+        w->chat = false;
     } else if (was) {
         w->x = w->backX;
         w->y = w->backY;
-        w->freed = SDL_GetTicks();
+        // shortcut: the chat is known by its usual keys, which the launcher's button presses too; a player who changed them opens the keyboard with its button
+        w->chat = (w->lastKey == 'T' || w->lastKey == '/') && SDL_GetTicks() - w->lastKeyAt < 500;
     }
     if (was != now) {
         // also how the launcher knows whether a world or a menu is on screen
@@ -612,21 +638,24 @@ API GLFWcursor* glfwCreateCursor(const GLFWimage* image, int x, int y) {
     SDL_Surface* s = SDL_CreateSurfaceFrom(image->width, image->height, SDL_PIXELFORMAT_RGBA32, image->pixels, image->width * 4);
     SDL_Cursor* c = SDL_CreateColorCursor(s, x, y);
     SDL_DestroySurface(s);
-    return c ? new GLFWcursor{c} : (fail(PLATFORM_ERROR, SDL_GetError()), nullptr);
+    return c ? new GLFWcursor{c, false} : (fail(PLATFORM_ERROR, SDL_GetError()), nullptr);
 }
 API GLFWcursor* glfwCreateStandardCursor(int shape) {
     static const SDL_SystemCursor all[] = {SDL_SYSTEM_CURSOR_DEFAULT, SDL_SYSTEM_CURSOR_TEXT, SDL_SYSTEM_CURSOR_CROSSHAIR, SDL_SYSTEM_CURSOR_POINTER, SDL_SYSTEM_CURSOR_EW_RESIZE,
         SDL_SYSTEM_CURSOR_NS_RESIZE, SDL_SYSTEM_CURSOR_NWSE_RESIZE, SDL_SYSTEM_CURSOR_NESW_RESIZE, SDL_SYSTEM_CURSOR_MOVE, SDL_SYSTEM_CURSOR_NOT_ALLOWED};
     if (shape < 0x36001 || shape > 0x3600A) return fail(INVALID_ENUM, "Invalid standard cursor"), nullptr;
-    SDL_Cursor* c = SDL_CreateSystemCursor(all[shape - 0x36001]);
-    return c ? new GLFWcursor{c} : (fail(CURSOR_UNAVAILABLE, SDL_GetError()), nullptr);
+    // also when Android has no such picture: expectText goes by the shape
+    return new GLFWcursor{SDL_CreateSystemCursor(all[shape - 0x36001]), shape == 0x36002};
 }
 API void glfwDestroyCursor(GLFWcursor* c) {
     if (!c) return;
     SDL_DestroyCursor(c->sdl);
     delete c;
 }
-API void glfwSetCursor(GLFWwindow*, GLFWcursor* c) { SDL_SetCursor(c ? c->sdl : SDL_GetDefaultCursor()); }
+API void glfwSetCursor(GLFWwindow* w, GLFWcursor* c) {
+    w->overText = c && c->text;
+    SDL_SetCursor(c && c->sdl ? c->sdl : SDL_GetDefaultCursor());
+}
 API void glfwGetPreeditCursorRectangle(GLFWwindow* w, int* x, int* y, int* width, int* height) {
     SDL_Rect r{};
     SDL_GetTextInputArea(w->sdl, &r, nullptr);
@@ -635,10 +664,7 @@ API void glfwGetPreeditCursorRectangle(GLFWwindow* w, int* x, int* y, int* width
     if (width) *width = r.w;
     if (height) *height = r.h;
 }
-API void glfwSetPreeditCursorRectangle(GLFWwindow* w, int x, int y, int width, int height) {
-    SDL_Rect r{x, y, width, height};
-    SDL_SetTextInputArea(w->sdl, &r, 0);
-}
+API void glfwSetPreeditCursorRectangle(GLFWwindow*, int, int, int, int) {} // only comes with composed text, which we do not pass on
 API void glfwResetPreeditText(GLFWwindow* w) { SDL_ClearComposition(w->sdl); }
 API unsigned int* glfwGetPreeditCandidate(GLFWwindow*, int, int* count) {
     if (count) *count = 0;

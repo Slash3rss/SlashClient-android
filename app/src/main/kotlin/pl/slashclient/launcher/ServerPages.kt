@@ -106,6 +106,7 @@ internal fun MainActivity.ServersPage() {
     var mode by remember { mutableStateOf("") }
     var sort by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<Server?>(null) }
+    var unknown by remember { mutableStateOf<String?>(null) }
     val place = rememberLazyListState()
     LaunchedEffect(round) {
         trouble = false
@@ -144,6 +145,10 @@ internal fun MainActivity.ServersPage() {
                 else if (list == null) Text(t("Wczytuję…", "Loading…"), color = Muted)
                 else if (shown.isEmpty()) Text(t("Żaden serwer nie pasuje.", "No server fits."), color = Muted)
             }
+        }
+        item {
+            if (query.isBlank()) PopularServers { at -> list.orEmpty().firstOrNull { Servers.key(it.ip) == at }?.let { open = it } ?: run { unknown = at } }
+            Ask(unknown?.let { at -> Sure(t("Zagrać na $at?", "Play on $at?"), t("Tego serwera nie ma na naszej liście, ale grają na nim znajomi. Gra uruchomi się z wybranym profilem.", "This server is not on our list, but friends play on it. The game starts with the chosen profile."), t("Dołącz", "Join")) { join(at) } }) { unknown = null }
         }
         items(shown, { it.id }) { s ->
             val live = live(s.ip, round)

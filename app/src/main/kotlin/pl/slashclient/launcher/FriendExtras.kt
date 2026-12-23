@@ -138,7 +138,10 @@ internal fun MainActivity.FriendMenu(f: Friend, state: SocialState) {
     val a = f.presence.optJSONObject("activity")
     val server = a?.optString("server")?.takeIf { !f.offline && a.optString("kind") == "server" && Parties.ADDRESS.matches(it) }
     More(t("Więcej: ${f.name}", "More: ${f.name}"), listOfNotNull(
-        server?.let { Option(t("Dołącz: $it", "Join: $it")) { joinAs(f.name, it, a.optString("version").substringBefore(" · ")) { s -> sure = s } } },
+        server?.let { Option(t("Dołącz: $it", "Join: $it")) { joinAs(f.name, it, a.optString("version").substringBefore(" · "), { s -> sure = s }) } },
+        if (f.offline || !f.presence.optBoolean("lan")) null else Option(t("Dołącz do świata", "Join the world")) {
+            joinAs(f.name, "", a?.optString("version").orEmpty().substringBefore(" · "), { s -> sure = s }) { social?.let { join(it.friendsWorld(f.id)) } }
+        },
         f.stream?.let { Option(t("Oglądaj", "Watch")) { open(it.url) } },
         Option(t("Zaproś do gry", "Invite to play")) { inviting = true },
         if ("profiles" in state.off) null else Option(t("Profil i osiągnięcia", "Profile and achievements")) { player = f; screen = MainActivity.Screen.REWARDS },
@@ -157,9 +160,9 @@ internal fun MainActivity.FriendMenu(f: Friend, state: SocialState) {
 }
 
 /** Joins where a friend plays; asks first when the chosen profile has another version of the game. */
-private fun MainActivity.joinAs(name: String, server: String, theirs: String, ask: (Sure) -> Unit) {
-    if (theirs.isEmpty() || theirs == profile.version) return join(server)
-    ask(Sure(t("Inna wersja gry", "Another version of the game"), t("$name gra w wersji $theirs, a Twój wybrany profil ma ${profile.version}. Serwer może Cię nie wpuścić. Profil zmienisz na stronie głównej.", "$name plays version $theirs and your chosen profile has ${profile.version}. The server may not let you in. You can change the profile on the start page."), t("Dołącz", "Join")) { join(server) })
+private fun MainActivity.joinAs(name: String, server: String, theirs: String, ask: (Sure) -> Unit, go: () -> Unit = { join(server) }) {
+    if (theirs.isEmpty() || theirs == profile.version) return go()
+    ask(Sure(t("Inna wersja gry", "Another version of the game"), t("$name gra w wersji $theirs, a Twój wybrany profil ma ${profile.version}. Serwer może Cię nie wpuścić. Profil zmienisz na stronie głównej.", "$name plays version $theirs and your chosen profile has ${profile.version}. The server may not let you in. You can change the profile on the start page."), t("Dołącz", "Join"), go))
 }
 
 @Composable

@@ -211,7 +211,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     Card {
         Heading(Icon.ADD, t("Nowy profil", "New profile"))
         Field(name, t("Nazwa", "Name")) { name = it.take(40) }
-        Chips(versions.map { it to it }, version) { version = it }
+        Versions(versions, version) { version = it }
         Primary(t("Utwórz", "Create"), Modifier.fillMaxWidth()) {
             if (!busy()) {
                 choose(Profiles.create(filesDir, name, version))
@@ -237,6 +237,23 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
         )
     }
     pack?.let { k -> AddPack(k, { pack = null }, { progress = it }) { round++ } }
+}
+
+/** Which game a new profile is for: the newest ones at hand, the older ones by their lines behind a switch. */
+@Composable
+private fun MainActivity.Versions(all: List<String>, chosen: String, pick: (String) -> Unit) {
+    val (old, new) = remember { all.partition(Install::older) }
+    var open by remember { mutableStateOf(false) }
+    Chips(new.map { it to it }, chosen, pick)
+    if (old.isEmpty()) return
+    Toggle(t("Starsze wersje", "Older versions"), open) {
+        open = it
+        if (!it && chosen in old) pick(new.first())
+    }
+    if (open) for ((line, list) in Install.lines(old)) {
+        Text("Minecraft $line", color = Muted, fontSize = 13.sp)
+        Chips(list.map { it to it }, chosen, pick)
+    }
 }
 
 /** Asks before a pack becomes a new profile. */
@@ -414,6 +431,32 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         Kind.MODPACKS -> t("Wczytaj paczkę z pliku", "Open a modpack file") to t("Plik .mrpack z telefonu", "A .mrpack file on the phone")
     }
     Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
+    /** One project, with what adds it to the profile; `who` of the friends uses it. */
+    @Composable
+    fun Result(f: Found, who: String = "") {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Remote(f.icon, Modifier.size(44.dp))
+            Column(Modifier.weight(1f)) {
+                Text(f.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(f.text, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (who.isNotEmpty()) Text(t("Używają: ", "Used by: ") + who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (f.project in added) Icon(Icon.DONE, look.light)
+            else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) {
+                if (kind == Kind.MODPACKS) unpack { pack ->
+                    val all = Mods.versions(f.project, kind, games)
+                    // authors also update their packs for older games, so the newest file is not always for the newest game
+                    val v = Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games) ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
+                    Mods.download(v, pack, kind.end)
+                }
+                else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, profile, kind, f.project) }
+            }
+        }
+    }
+    // only while looking around: a search has its own answers
+    val liked = popular(Popular::content).filter { it.type == kind.type }
+    val named by produceState(emptyList<Found>(), liked.map { it.key }) { value = withContext(Dispatchers.IO) { try { Mods.named(liked.map { it.key }) } catch (e: java.io.IOException) { emptyList() } } }
+    if (asked.isBlank()) PopularCard(named) { f -> liked.firstOrNull { it.key == f.project }?.let { Result(f, it.who) } }
     Card {
         Heading(Icon.SEARCH, t("Szukaj na Modrinth", "Search on Modrinth"))
         Field(query, t("Nazwa", "Name"), onDone = { pages = 1; asked = query }) { query = it }
@@ -424,22 +467,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
             list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta ${games.joinToString()}.", "Nothing found for Minecraft ${games.joinToString()}."), color = Muted)
         }
         if (working) Text(t("Pobieranie…", "Downloading…") + progress, color = look.light)
-        for (f in list.orEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Remote(f.icon, Modifier.size(44.dp))
-            Column(Modifier.weight(1f)) {
-                Text(f.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(f.text, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (f.project in added) Icon(Icon.DONE, look.light)
-            else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) {
-                if (kind == Kind.MODPACKS) unpack { pack ->
-                    val all = Mods.versions(f.project, kind, games)
-                    val v = all.firstOrNull { it.optString("version_type") == "release" } ?: all.firstOrNull() ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${games.joinToString()}.", "This pack has no version for Fabric and Minecraft ${games.joinToString()}."))
-                    Mods.download(v, pack, kind.end)
-                }
-                else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, profile, kind, f.project) }
-            }
-        }
+        for (f in list.orEmpty()) Result(f)
         if (list != null && list.size >= pages * 20 - 1) Item(Icon.DOWN, t("Pokaż więcej", "Show more"), "") { pages++ }
     }
     remove?.let { m ->

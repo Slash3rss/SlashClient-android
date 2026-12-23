@@ -359,6 +359,7 @@ internal fun MainActivity.ChatPage() {
     }
     DisposableEffect(id, group) { onDispose { s.closeChat() } }
     var editing by remember(id) { mutableStateOf<Message?>(null) }
+    var pictures by remember(id) { mutableStateOf(false) }
     var edited by remember(id) { mutableStateOf("") }
     var sure by remember(id) { mutableStateOf<Sure?>(null) }
     val clan by s.clans.state.collectAsState()
@@ -366,8 +367,9 @@ internal fun MainActivity.ChatPage() {
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { PageTitle(friend?.name ?: g?.name ?: t("Czat", "Chat")) }
+            if (friend != null || g != null) Tool(Icon.IMAGE, t("Zdjęcia z rozmowy", "Pictures of this chat"), if (pictures) look.light else Muted) { pictures = !pictures; members = false }
             if (friend != null) FriendMenu(friend, state)
-            if (g != null) Tool(Icon.GROUP, t("Kto jest w grupie", "Who is in the group"), if (members) look.light else Muted) { members = !members }
+            if (g != null) Tool(Icon.GROUP, t("Kto jest w grupie", "Who is in the group"), if (members) look.light else Muted) { members = !members; pictures = false }
         }
         val line = when {
             !state.connected -> t("Łączenie…", "Connecting…")
@@ -378,6 +380,7 @@ internal fun MainActivity.ChatPage() {
         Note(line)
         friend?.stream?.let { st -> Item(Icon.LIVE, st.title.ifEmpty { t("${friend.name} nadaje na żywo", "${friend.name} is live") }, listOf(st.platform, st.category, t("widzów: ${st.viewers}", "viewers: ${st.viewers}")).filter { it.isNotEmpty() }.joinToString(" · ")) { open(st.url) } }
         if (members && g != null) return@Column GroupCard(state, g)
+        if (pictures) return@Column Column(Modifier.verticalScroll(rememberScrollState())) { MediaCard(id, group, state.me?.id) }
         if (open != null && open.messages.any { it.unreadable }) KeyNotice(state)
         val cannot = open?.cannotRead.orEmpty()
         if (cannot.isNotEmpty()) Note(t("Nie odczytają nowych wiadomości, bo mają launcher bez szyfrowania: ", "They cannot read new messages, because their launcher has no encryption: ") + cannot.joinToString())
@@ -630,7 +633,6 @@ internal fun MainActivity.AccountPage() = Page(t("Konto i czat", "Account and ch
     val s = social ?: return@Page
     val state by s.state.collectAsState()
     if (!state.signedIn) return@Page SignInCard(s)
-    Choice(Icon.FRIENDS, t("Twój status", "Your status"), t("Tak widzą Cię znajomi.", "This is how friends see you."), listOf("online", "away", "busy", "invisible").map { it to statusName(it) }, state.status) { status -> lifecycleScope.launch(Dispatchers.IO) { s.setStatus(status) } }
     state.me?.let { me ->
         Card {
             Toggle(t("Pokazuj znajomym, na jakim serwerze gram", "Show friends which server I play on"), me.showServer) { on -> talk { it.setShowServer(on) } }

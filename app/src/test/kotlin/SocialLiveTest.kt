@@ -64,6 +64,8 @@ class SocialLiveTest {
         ala.social.sendPicture(ala.friend("Ewa").id, false, jpeg, 40, 30)
         until("the picture") { ewa.s.chat!!.messages.any { it.picture != null } }
         assertArrayEquals(jpeg, ewa.social.picture(ewa.s.chat!!.messages.last().picture!!))
+        val media = ewa.social.media(ewa.friend("Ala").id, false, null)
+        assertEquals(listOf(true to false), media.list.map { (it.picture != null) to media.more })
 
         // a group
         val group = ala.social.newGroup("Ekipa", listOf(ala.friend("Ewa").id))

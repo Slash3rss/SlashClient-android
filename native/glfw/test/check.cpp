@@ -30,6 +30,8 @@ void glfwSetWindowMonitor(GLFWwindow*, void*, int, int, int, int, int);
 void glfwWaitEventsTimeout(double);
 double glfwGetTime();
 void* glXGetProcAddress(const char*);
+struct GLFWcursor* glfwCreateStandardCursor(int);
+void glfwSetCursor(GLFWwindow*, struct GLFWcursor*);
 }
 static std::string heard;
 static int bad;
@@ -126,13 +128,21 @@ int main(int argc, char** argv) {
     expect("the cursor is back where it was", "427 240", std::to_string((int)x) + " " + std::to_string((int)y));
     expect("the launcher sees a menu", "0", std::to_string(SDL_GetWindowRelativeMouseMode(sdl)));
 
-    glfwSetIMEStatusCallback(w, [](GLFWwindow*) {});
+    // what 26.x does at each of its ticks: asks, and turns off when no field waits
+    static bool field;
+    glfwSetIMEStatusCallback(w, [](GLFWwindow* w) { if (glfwGetInputMode(w, 0x33007) && !field) glfwSetInputMode(w, 0x33007, 0); });
+    poll(); poll();
     expect("26.x: no letters without a text field", "0", std::to_string(SDL_TextInputActive(sdl)));
-    glfwSetInputMode(w, 0x33007, 1);
-    SDL_Rect r; SDL_GetTextInputArea(sdl, &r, nullptr);
-    expect("26.x: the chat is at the bottom", "1 441 38 1", std::to_string(SDL_TextInputActive(sdl)) + " " + std::to_string(r.y) + " " + std::to_string(r.h) + " " + std::to_string(glfwGetInputMode(w, 0x33007)));
-    glfwSetInputMode(w, 0x33007, 0);
+    field = true; poll(); poll();
+    expect("26.x: letters for a field", "1", std::to_string(SDL_TextInputActive(sdl)));
+    auto area = [&] { SDL_Rect r; SDL_GetTextInputArea(sdl, &r, nullptr); return std::to_string(r.y) + " " + std::to_string(r.h); };
+    motion(100, 200, 0, 0); poll(); glfwSetCursor(w, glfwCreateStandardCursor(0x36002)); poll();
+    expect("the text cursor shows where the field is", "200 1", area());
+    field = false; poll(); poll();
     expect("26.x: and gone", "0", std::to_string(SDL_TextInputActive(sdl)));
+    glfwSetCursor(w, nullptr); glfwSetInputMode(w, 0x33001, 0x34003); poll();
+    key(SDL_SCANCODE_T, true); key(SDL_SCANCODE_T, false); poll(); glfwSetInputMode(w, 0x33001, 0x34001); field = true; poll(); poll();
+    expect("the chat is at the bottom", "441 38", area());
 
     poll(); glfwSetWindowMonitor(w, nullptr, 0, 0, 1280, 720, 60);
     expect("a window asked to change tells its real size", "size 854 480;", poll());
