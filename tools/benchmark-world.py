@@ -39,7 +39,7 @@ world, out = sys.argv[1:]
 load = lambda f: read(io.BytesIO(gzip.open(f'{world}/{f}').read()))
 D = 'data/minecraft/'
 level = load('level.dat'); data = level['Data'][1]
-put(data, LevelName=b'SlashClient Benchmark', GameType=1, Time=0, LastPlayed=0, allowCommands=1)
+put(data, LevelName=b'SlashClient Quick Benchmark', GameType=1, Time=0, LastPlayed=0, allowCommands=1)
 data.pop('singleplayer_uuid', None); data.pop('Player', None)
 data.pop('version_history', None); put(data['Version'][1], Id=VERSION, Name=NAME)
 put(data['spawn'][1], pos=SPAWN)

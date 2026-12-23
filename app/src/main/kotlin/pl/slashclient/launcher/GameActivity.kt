@@ -70,20 +70,21 @@ class GameActivity : SDLActivity() {
         val h = (min(screen.x, screen.y) * scale).roundToInt()
         Options.beforeStart(settings.optionsFile(), Locale.getDefault().language == "pl")
         val quick = intent.getStringArrayExtra("quick").orEmpty().toList()
-        val benchmark = quick.lastOrNull() == Benchmark.WORLD
-        if (benchmark) Options.lend(settings.optionsFile(), Benchmark.OPTIONS)
+        val byMod = quick.lastOrNull() == Benchmark.BY_MOD
+        val benchmark = byMod || quick.lastOrNull() == Benchmark.WORLD
+        if (benchmark) Options.lend(settings.optionsFile(), if (byMod) Benchmark.BY_MOD_OPTIONS else Benchmark.OPTIONS)
         Game.firstHud(Install.gameDir(this))
         val net = getSystemService(ConnectivityManager::class.java)
         writeDns(net.getLinkProperties(net.activeNetwork))
         net.registerDefaultNetworkCallback(network)
         val account = Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0)
-        launch = Game.arguments(this, account, w, h, dns, quick, GameLink.start(this, profile, account))
+        launch = Game.arguments(this, account, w, h, dns, quick - Benchmark.BY_MOD, GameLink.start(this, profile, account) + if (byMod) Benchmark.java(quick.size == 1) else emptyList())
         SDLSurface.scale = scale
         super.onCreate(state)
         controls = TouchControls(this, scale)
         addContentView(controls, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         controls.away = benchmark // the picture is all there is to it
-        if (benchmark) run = BenchmarkRun(this, profile, "${w}×$h").also { addContentView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
+        if (benchmark) run = BenchmarkRun(this, profile, "${w}×$h", byMod).also { addContentView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
         else if (settings.heat) addContentView(HeatLine(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     }
 
