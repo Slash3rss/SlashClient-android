@@ -33,6 +33,8 @@ public class Main {
             }
             throw new NamingException("no " + name);
         });
+        // asked once, Java remembers it: a mod (MidnightLib) turns the desktop windows on, which Android does not have, and then no picture loads
+        java.awt.GraphicsEnvironment.isHeadless();
         // the game shows its own error screens; what gets past them must reach the log
         Class.forName(System.getProperty("slash.main")).getMethod("main", String[].class).invoke(null, (Object) args);
     }
