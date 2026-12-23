@@ -19,11 +19,16 @@ build freetype third_party/freetype freetype -DBUILD_SHARED_LIBS=ON -DFT_DISABLE
 build spvc third_party/SPIRV-Cross spirv-cross-c-shared -DSPIRV_CROSS_SHARED=ON -DSPIRV_CROSS_STATIC=ON -DSPIRV_CROSS_CLI=OFF -DSPIRV_CROSS_ENABLE_TESTS=OFF &
 # the game (from 26.4 on) also calls the shader checker inside, parts of which the linker would drop as unused
 build shaderc third_party/shaderc shaderc_shared -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-u,spvSoftwareVersionString,-u,spvFuzzerOptionsCreate,-u,spvReducerOptionsCreate" &
+[ $ABI != arm64-v8a ] || build adrenotools third_party/libadrenotools "" -DBUILD_SHARED_LIBS=ON &
 wait
 STRIP=$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe
 put() { cp "$(ls $B/$1 | head -1)" $OUT/$2 && $STRIP --strip-unneeded $OUT/$2; }
 for l in lwjgl lwjgl_opengl lwjgl_stb lwjgl_vma lwjgl_tinyfd lwjgl333 lwjgl333_opengl lwjgl333_stb lwjgl341_vma glfw slashgame slashvulkan; do put slash/lib$l.so lib$l.so; done
 put sdl/libSDL3.so libSDL3.so
+if [ $ABI = arm64-v8a ]; then # the driver itself comes from tools/turnip.sh
+  put adrenotools/libadrenotools.so libadrenotools.so
+  for l in hook_impl main_hook; do put adrenotools/src/hook/lib$l.so lib$l.so; done
+fi
 put openal/libopenal.so libopenal.so
 put freetype/libfreetype.so libfreetype.so
 put spvc/libspirv-cross-c-shared.so libspirv-cross.so

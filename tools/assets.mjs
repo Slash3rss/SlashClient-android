@@ -76,7 +76,8 @@ fs.mkdirSync('build/boot', { recursive: true });
 run(`${JDK}/javac`, '--release', '25', '-d', 'build/boot', 'boot/pl/slashclient/boot/Main.java');
 run(`${JDK}/jar`, 'cf', `${out}/boot.jar`, '-C', 'build/boot', 'pl', '-C', 'boot', 'META-INF');
 const T = 'third_party', lic = { 'SDL (zlib)': 'SDL/LICENSE.txt', 'LWJGL (BSD-3-Clause)': 'lwjgl3/LICENSE.md', 'OpenAL Soft (LGPL-2.0) · https://github.com/kcat/openal-soft': 'openal-soft/COPYING',
-  'FreeType (FTL)': 'freetype/docs/FTL.TXT', 'libffi (MIT)': 'libffi/LICENSE', 'SPIRV-Cross (Apache-2.0)': 'SPIRV-Cross/LICENSE', 'shaderc (Apache-2.0)': 'shaderc/LICENSE' };
+  'FreeType (FTL)': 'freetype/docs/FTL.TXT', 'libffi (MIT)': 'libffi/LICENSE', 'SPIRV-Cross (Apache-2.0)': 'SPIRV-Cross/LICENSE', 'shaderc (Apache-2.0)': 'shaderc/LICENSE', 'Mesa (MIT) · https://mesa3d.org': 'mesa/docs/license.rst',
+  'libadrenotools (BSD-2-Clause)': 'libadrenotools/LICENSE' };
 let text = 'JNA (Apache-2.0) · https://github.com/java-native-access/jna\nFabric Loader, Fabric API (Apache-2.0) · https://fabricmc.net\nOutfit (OFL-1.1) · https://github.com/Outfitio/Outfit-Fonts\nFont Awesome Free (OFL-1.1, CC BY 4.0) · https://fontawesome.com\n\n';
 for (const [n, f] of Object.entries(lic)) text += `=== ${n} ===\n\n${fs.readFileSync(`${T}/${f}`, 'utf8')}\n\n`;
 const arch = abi === 'arm64-v8a' ? 'arm64' : 'x86_64', jre = `build/jre-${arch}`, dir = `build/assets/${abi}`;

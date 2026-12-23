@@ -80,8 +80,10 @@ class GameActivity : SDLActivity() {
         val account = Accounts.load(this) ?: Account("Player", "00000000-0000-4000-8000-000000000000", "0", "0", "", 0)
         launch = Game.arguments(this, account, w, h, dns, quick - Benchmark.BY_MOD, GameLink.start(this, profile, account) + if (byMod) Benchmark.java(quick.size == 1) else emptyList())
         SDLSurface.scale = scale
+        Driver.choose(this) // before SDL loads and looks for Vulkan
         super.onCreate(state)
         controls = TouchControls(this, scale)
+        controls.keepScreenOn = true // loading takes longer than many phones wait before going dark
         addContentView(controls, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         controls.away = benchmark // the picture is all there is to it
         if (benchmark) run = BenchmarkRun(this, profile, "${w}×$h", byMod).also { addContentView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }

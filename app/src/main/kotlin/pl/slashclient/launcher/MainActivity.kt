@@ -324,8 +324,8 @@ class MainActivity : ComponentActivity() {
                 } catch (e: IOException) {
                     android.util.Log.i("SlashClient", "index: $e") // the download itself will say what is wrong
                 }
-                // from 1.20 to 26.1 the game does not know Vulkan
-                Install.missing(this@MainActivity, profile).sumOf { it.size } to if (Install.versionOrder.compare(version, "26.2") < 0) "" else Game.lacks()
+                // from 1.20 to 26.1 the game does not know Vulkan, and where we bring a driver the one of the phone does not matter
+                Install.missing(this@MainActivity, profile).sumOf { it.size } to if (Install.versionOrder.compare(version, "26.2") < 0 || Driver.needed(this@MainActivity)) "" else Game.lacks()
             }
             val start = {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
