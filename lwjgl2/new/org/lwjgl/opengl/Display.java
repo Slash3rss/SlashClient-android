@@ -14,6 +14,7 @@ public final class Display {
     private static int width, height, windowWidth, windowHeight;
     private static boolean resized, active = true;
     private static long next;
+    private static java.awt.Canvas parent;
 
     /** For Mouse. */
     public static long window() {
@@ -52,8 +53,10 @@ public final class Display {
             width = x;
             height = y;
             resized = true;
+            fit();
         });
         GLFW.glfwSetWindowFocusCallback(window, (id, on) -> active = on);
+        fit();
         Keyboard.listen(window);
         Mouse.listen(window);
         GLFW.glfwMakeContextCurrent(window);
@@ -147,5 +150,13 @@ public final class Display {
         return 0;
     }
 
-    public static void setParent(java.awt.Canvas parent) {}
+    public static void setParent(java.awt.Canvas canvas) {
+        parent = canvas;
+        fit();
+    }
+
+    /** Games up to 1.5.2 draw as big as their part of the web page, which nothing else gives a size to. */
+    private static void fit() {
+        if (parent != null && window != 0) parent.setSize(width, height);
+    }
 }
