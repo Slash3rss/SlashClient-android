@@ -41,8 +41,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -422,7 +420,7 @@ class MainActivity : ComponentActivity() {
         Screen.MODS -> ModsPage()
         Screen.SKIN -> SkinPage()
         Screen.GALLERY -> GalleryPage()
-        Screen.LICENCES -> Licences()
+        Screen.LICENCES -> LicencesPage()
         Screen.ACCOUNTS -> AccountsPage()
         Screen.STATS -> StatsPage()
         Screen.CONSOLE -> ConsolePage()
@@ -464,8 +462,6 @@ class MainActivity : ComponentActivity() {
         Triple(Icon.TROPHY, t("Osiągnięcia", "Achievements")) { player = null; screen = Screen.REWARDS },
         Triple(Icon.READ, "Wiki") { screen = Screen.WIKI },
         Triple(Icon.SETTINGS, t("Ustawienia", "Settings")) { screen = Screen.SETTINGS },
-        // a PC has no buttons on the screen, so this has no place there to follow
-        Triple(Icon.CONTROLS, t("Sterowanie", "Controls")) { startActivity(Intent(this, EditorActivity::class.java)) },
     )
 
     private fun lit(icon: String) = when (screen) {
@@ -749,6 +745,7 @@ class MainActivity : ComponentActivity() {
         var turn by remember { mutableIntStateOf(s.look) }
         var seasonal by remember { mutableStateOf(s.seasonal) }
         var vibration by remember { mutableStateOf(s.vibration) }
+        Item(Icon.CONTROLS, t("Sterowanie", "Controls"), t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { startActivity(Intent(this@MainActivity, EditorActivity::class.java)) }
         Text(t("Zmiany działają od następnego uruchomienia gry.", "Changes work from the next start of the game."), color = Muted, fontSize = 13.sp)
         Choice(Icon.FPS, t("Limit FPS", "FPS limit"), t("Niższy limit to chłodniejszy telefon i dłuższa bateria.", "A lower limit keeps the phone cooler and the battery longer."), listOf(30, 60, 90, 120).map { it to "$it" } + (260 to t("Bez limitu", "No limit")), fps) {
             // the running game writes this file itself when it ends
@@ -793,14 +790,5 @@ class MainActivity : ComponentActivity() {
     internal fun Toggle(title: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
         Switch(on, set, colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = .1f), uncheckedBorderColor = Color.Transparent))
-    }
-
-    @Composable
-    internal fun Licences() {
-        val lines = remember { assets.open("licenses.txt").bufferedReader().readLines() }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 22.dp)) {
-            item { PageTitle(t("Licencje", "Licences")) }
-            items(lines) { Text(it, color = Muted, style = TextStyle(fontSize = 11.sp, fontFamily = FontFamily.Monospace)) }
-        }
     }
 }
