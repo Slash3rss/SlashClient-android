@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
@@ -172,18 +173,22 @@ open class ButtonsView(context: Context) : View(context) {
  * Turns fingers into the game's mouse and keys.
  * In a world: the left side walks, the right side looks around, a short tap there uses or places, holding breaks.
  * In menus: a tap clicks, a swipe scrolls, holding for a moment and then moving drags.
+ * In menus with the touchpad on: a swipe moves the arrow and a tap anywhere clicks where the arrow is, holding drags,
+ * two fingers scroll, and a tap with a second finger is the right button.
  */
 @SuppressLint("ViewConstructor")
 class TouchControls(context: Context, private val scale: Float) : ButtonsView(context) {
-    private enum class Role { WALK, LOOK, BUTTON, MENU, NONE }
+    private enum class Role { WALK, LOOK, BUTTON, MENU, SECOND, NONE }
 
     private inner class Finger(var role: Role, var x: Float, var y: Float) {
-        val startX = x
-        val startY = y
+        var startX = x
+        var startY = y
         val start = SystemClock.uptimeMillis()
         var moved = false
         var holding = false
         var scrolling = false
+        /** On the touchpad: another finger is down next to this one. */
+        var two = false
         var button: Button? = null
         val hold = Runnable { startHold(this) }
     }
@@ -197,6 +202,12 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
     private val toggled = HashSet<Button>()
     private val hotbar = RectF()
     private var mouse = 0
+    private var touchpad = settings.touchpad
+    private var arrowX = 0f
+    private var arrowY = 0f
+    /** When the touch being handled happened, and the one before it: the arrow's speed comes from them. */
+    private var touched = 0L
+    private var touchedBefore = 0L
     private var world = false
     private var shiftClick = false
     private var rightClick = false
@@ -221,7 +232,10 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         if (now != world) {
             world = now
             letGo()
-            if (now) measureHotbar() else chatMayOpen = SystemClock.uptimeMillis() + 1500
+            if (now) measureHotbar() else {
+                chatMayOpen = SystemClock.uptimeMillis() + 1500
+                centreArrow()
+            }
             invalidate()
         }
         val field = if (now) -1 else Game.textField()
@@ -257,7 +271,16 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         if (field >= 0 && y > top - 14 * dp && y < top + (field and 0xffff) / scale + 14 * dp) keyboard(true, field)
     }, 150)
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = measureHotbar()
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        measureHotbar()
+        centreArrow()
+    }
+
+    /** Where the game itself puts the mouse when a menu opens. */
+    private fun centreArrow() {
+        arrowX = width / 2f
+        arrowY = height / 2f
+    }
 
     /** Where the game draws its nine slots, from its own GUI scale rule. */
     private fun measureHotbar() {
@@ -295,6 +318,8 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
 
     fun touch(e: MotionEvent) {
         away = false
+        touchedBefore = touched
+        touched = e.eventTime
         val i = e.actionIndex
         val id = e.getPointerId(i)
         when (e.actionMasked) {
@@ -351,8 +376,8 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
             Role.LOOK -> turn(dx, dy)
             // the finger on "attack" or "use" can aim at the same time
             Role.BUTTON -> if (f.button!!.code < 0 && f.moved) turn(dx, dy)
-            Role.MENU -> menuMove(f, dy)
-            Role.NONE -> {}
+            Role.MENU -> if (touchpad) padMove(f, dx, dy) else menuMove(f, dy)
+            Role.SECOND, Role.NONE -> {}
         }
     }
 
@@ -370,7 +395,8 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
                 // long enough for the game to see it as a press
                 postDelayed({ if (mouse and MotionEvent.BUTTON_SECONDARY != 0) mouse(MotionEvent.BUTTON_SECONDARY, false) }, 60)
             }
-            Role.MENU -> menuUp(f, click)
+            Role.MENU -> if (touchpad) padUp(f, click) else menuUp(f, click)
+            Role.SECOND -> fingers.values.firstOrNull { it.two }?.let { padSecondUp(it, click) }
             Role.NONE -> {}
         }
         invalidate()
@@ -384,6 +410,7 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         } else if (f.role == Role.MENU && !f.scrolling) {
             f.holding = true
             buzz()
+            if (touchpad) return clickAtArrow { mouse(menuButton(), true) }
             at(f.startX, f.startY)
             mouse(menuButton(), true)
             at(f.x, f.y)
@@ -449,10 +476,12 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
 
     // ---- menus
 
-    private val menuKeys = listOf("Esc", "⌨", t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑")
-    private fun menuKeyAt(x: Float, y: Float) = menuKeys.indices.firstOrNull { hypot(x - 20 * dp, y - menuKeyY(it)) < 24 * dp }
+    private val menuKeys = listOf("Esc", "⌨", t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑", t("Kursor", "Cursor"))
+    private fun menuKeyAt(x: Float, y: Float) = menuKeys.indices.firstOrNull { hypot(x - menuKeyX(it), y - menuKeyY(it)) < 24 * dp }
+    // the edge has room for six: the touchpad's is across from "Right click"
+    private fun menuKeyX(i: Int) = if (i == CURSOR) width - 20 * dp else 20 * dp
     // three above and three below the middle of the edge, where phones held sideways have their front camera
-    private fun menuKeyY(i: Int) = height / 2f + (if (i < 3) i * 48 - 136 else i * 48 - 104) * dp
+    private fun menuKeyY(i: Int) = height / 2f + (if (i == CURSOR) -40 else if (i < 3) i * 48 - 136 else i * 48 - 104) * dp
     private fun menuButton() = if (rightClick) MotionEvent.BUTTON_SECONDARY else MotionEvent.BUTTON_PRIMARY
 
     private fun menuDown(f: Finger) {
@@ -466,6 +495,13 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
                 // finishes a command, and brings back what was written before
                 4 -> tap(KeyEvent.KEYCODE_TAB)
                 5 -> tap(KeyEvent.KEYCODE_DPAD_UP)
+                CURSOR -> {
+                    // a finger that is already down goes on as it started, not half in the other way
+                    fingers.values.toList().forEach { up(it, false); it.role = Role.NONE }
+                    touchpad = !touchpad
+                    settings.touchpad = touchpad
+                    if (touchpad) at(arrowX, arrowY)
+                }
                 3 -> {
                     shiftClick = !shiftClick
                     key(KeyEvent.KEYCODE_SHIFT_LEFT, shiftClick)
@@ -475,6 +511,10 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
             return
         }
         val first = fingers.values.firstOrNull { it !== f && it.role == Role.MENU }
+        if (first != null && touchpad) {
+            padSecondDown(first, f)
+            return
+        }
         if (first != null) {
             // a second finger is the right mouse button, where it touches
             if (first.holding) mouse(menuButton(), false)
@@ -485,7 +525,7 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
             return
         }
         f.role = Role.MENU
-        at(f.x, f.y)
+        if (!touchpad) at(f.x, f.y)
         postDelayed(f.hold, HOLD)
     }
 
@@ -500,6 +540,10 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
             removeCallbacks(f.hold)
         }
         // the wheel stays over the list the finger started on
+        wheel(dy)
+    }
+
+    private fun wheel(dy: Float) {
         scrolled += dy / (22 * dp)
         val steps = scrolled.toInt()
         if (steps != 0) {
@@ -517,6 +561,73 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
             click(menuButton())
             keyboardAfterTap(f.y)
         }
+    }
+
+    // ---- menus with the touchpad
+
+    private fun padMove(f: Finger, dx: Float, dy: Float) {
+        // a finger never lies quite still: until it really moves, the arrow must not slip off a small button
+        if (!f.moved && !f.holding) return
+        removeCallbacks(f.hold)
+        if (f.two) return wheel(dy)
+        // a slow finger aims, a quick one crosses the screen
+        val speed = hypot(dx, dy) / dp / (touched - touchedBefore).coerceIn(4, 50)
+        val gain = (.6f + speed * 1.2f).coerceAtMost(2.4f)
+        arrowX = (arrowX + dx * gain).coerceIn(0f, width - 1f)
+        arrowY = (arrowY + dy * gain).coerceIn(0f, height - 1f)
+        at(arrowX, arrowY)
+        invalidate()
+    }
+
+    private fun padUp(f: Finger, click: Boolean) {
+        if (f.holding) mouse(menuButton(), false)
+        else if (click && !f.moved) {
+            clickAtArrow { click(if (f.two) MotionEvent.BUTTON_SECONDARY else menuButton()) }
+            keyboardAfterTap(arrowY)
+        }
+    }
+
+    private fun padSecondDown(first: Finger, second: Finger) {
+        // while something is dragged, a second finger changes nothing
+        if (first.holding || first.two) return
+        removeCallbacks(first.hold)
+        second.role = Role.SECOND
+        first.two = true
+        first.moved = false
+        first.startX = first.x
+        first.startY = first.y
+        scrolled = 0f
+    }
+
+    private fun padSecondUp(first: Finger, click: Boolean) {
+        if (click && !first.moved) clickAtArrow { click(MotionEvent.BUTTON_SECONDARY) }
+        // the finger that stays moves the arrow again, and does not click when it goes
+        first.two = false
+        first.moved = true
+    }
+
+    private fun clickAtArrow(press: () -> Unit) {
+        at(arrowX, arrowY)
+        press()
+    }
+
+    private val arrow = Path().apply {
+        // the tip is at 0, 0: exactly where the click lands
+        moveTo(0f, 0f); lineTo(0f, 17f); lineTo(4f, 13.2f); lineTo(6.6f, 19f); lineTo(9.2f, 17.9f); lineTo(6.7f, 12.2f); lineTo(12f, 12f); close()
+    }
+
+    private fun drawArrow(canvas: Canvas) {
+        canvas.save()
+        canvas.translate(arrowX, arrowY)
+        canvas.scale(1.2f * dp, 1.2f * dp)
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFFFFFFFF.toInt()
+        canvas.drawPath(arrow, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.2f
+        paint.color = 0xFF0A0D14.toInt()
+        canvas.drawPath(arrow, paint)
+        canvas.restore()
     }
 
     // ---- what the game gets
@@ -562,7 +673,8 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
     override fun onDraw(canvas: Canvas) {
         if (away) return
         if (!world) {
-            menuKeys.forEachIndexed { i, label -> draw(canvas, 20 * dp, menuKeyY(i), 38f, label, i == 2 && rightClick || i == 3 && shiftClick) }
+            menuKeys.forEachIndexed { i, label -> draw(canvas, menuKeyX(i), menuKeyY(i), 38f, label, i == 2 && rightClick || i == 3 && shiftClick || i == CURSOR && touchpad) }
+            if (touchpad) drawArrow(canvas)
             return
         }
         if (more) return drawMore(canvas)
@@ -578,5 +690,6 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
 
     private companion object {
         const val HOLD = 300L
+        const val CURSOR = 6
     }
 }

@@ -58,6 +58,10 @@ class Settings(private val context: Context) {
     var look: Int
         get() = prefs.getInt("look", 100)
         set(v) = prefs.edit().putInt("look", v).apply()
+    /** In the game's menus fingers move an arrow, as on a laptop's touchpad. */
+    var touchpad: Boolean
+        get() = prefs.getBoolean("touchpad", false)
+        set(v) = prefs.edit().putBoolean("touchpad", v).apply()
     var vibration: Boolean
         get() = prefs.getBoolean("vibration", true)
         set(v) = prefs.edit().putBoolean("vibration", v).apply()
