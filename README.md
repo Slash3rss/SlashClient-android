@@ -8,7 +8,7 @@ dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launch
 
 1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs`
 2. `bash tools/fetch-sources.sh`
-3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`)
+3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`), potem `bash native/gl/build.sh arm64-v8a` – OpenGL dla starszych wersji gry
 4. `node tools/assets.mjs arm64-v8a <folder z slashclient-hud-<wersja>.jar>` – wersje gry są w `VERSIONS` na górze skryptu
 5. `./gradlew testDebugUnitTest assembleDebug -Pabi=arm64-v8a`
 
@@ -30,6 +30,8 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 - próby sklepu, kosmetyków, osiągnięć, zaproszeń i profili na koncie tak samo: `node tools/konto.mjs`
 - `boot/` – startuje w Javie przed grą i zamienia adresy serwerów (SRV), których Android nie umie znaleźć
 - `native/game.cpp` – uruchamia Javę w wątku SDL; `native/vulkan.cpp` – prostuje obraz i podstawia nowe okno po powrocie
+- `native/gl/` – OpenGL dla wersji gry sprzed 26.3: Mesa (sterownik Zink) zamienia go na Vulkana telefonu, `slashgl.h` to jej interfejs;
+  próba bez gry: `bash native/gl/test/run.sh x86_64 emulator-5590`
 - `native/aligned.h` – Android odmawia pamięci z wyrównaniem poniżej 8 bajtów
 
 ## Cudze części i ich licencje
@@ -39,6 +41,7 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 | SDL3 (także `app/src/main/java/org/libsdl`, ze zmianami oznaczonymi „SlashClient”) | zlib |
 | LWJGL 3.4.3 | BSD-3-Clause |
 | libffi, SPIRV-Cross, shaderc | MIT, Apache-2.0, Apache-2.0 |
+| Mesa 25.1.9 (OpenGL przez Vulkana, w `libslashgl.so`; zmiany w `native/gl/mesa.patch`) | MIT |
 | FreeType | FTL |
 | OpenAL Soft | LGPL-2.0 (osobna biblioteka, da się podmienić) |
 | JNA | Apache-2.0 / LGPL-2.1 |
