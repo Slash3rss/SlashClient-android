@@ -17,6 +17,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,28 +45,60 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Everyone signed in on this phone: who plays, one more, one less. */
+/** The nick as the lists show it. */
+internal val Account.label get() = if (offline) "$name (offline)" else name
+
 @Composable
-internal fun MainActivity.AccountsPage() = Page(t("Konta Microsoft", "Microsoft accounts")) {
+private fun Small(text: String, color: Color, onClick: () -> Unit) =
+    Text(text, Modifier.glass(10.dp, Well).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+
+/** Everyone who can play on this phone, as on a PC: who plays, one more, one less. */
+@Composable
+internal fun MainActivity.AccountsPage() = Page(t("Konta", "Accounts")) {
     var remove by remember { mutableStateOf<Account?>(null) }
-    Text(t("Na wybranym koncie grasz i zmieniasz skin.", "The chosen account is the one you play on and change the skin of."), color = Muted, fontSize = 13.sp)
-    for (a in accounts) Card {
+    var nick by remember { mutableStateOf("") }
+    if (accounts.isEmpty()) Text(t("Nie dodano jeszcze żadnego konta.", "No account has been added yet."), color = Muted, fontSize = 13.sp)
+    for (a in accounts) {
         val on = a.uuid == account?.uuid
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).clickable(role = Role.RadioButton) { chooseAccount(a) }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Icon(Icon.USER, if (on) look.light else Faint, 18.sp)
-                Column {
-                    Text(a.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (on) look.light else Ink)
-                    if (on) Text(t("Wybrane", "Chosen"), color = Muted, fontSize = 13.sp)
+        Column(
+            Modifier.fillMaxWidth().glass(edge = if (on) look.accent.copy(alpha = .5f) else GlassEdge).clickable(enabled = !on, role = Role.RadioButton, onClickLabel = t("Przełącz na to konto", "Switch to this account")) { chooseAccount(a) }.padding(16.dp),
+            Arrangement.spacedBy(14.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlayerHead(a, Modifier.size(40.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(a.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(a.uuid, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                Text(
+                    if (a.offline) "Offline" else "Microsoft", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (a.offline) Muted else Color.White,
+                    modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (a.offline) SolidColor(Well) else Brush.linearGradient(look.button)).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
             }
-            Tool(Icon.SIGN_OUT, t("Usuń z telefonu: ${a.name}", "Remove from the phone: ${a.name}")) { remove = a }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                if (on) Text(t("✓ W użyciu", "✓ In use"), color = Online, fontSize = 14.sp, fontWeight = FontWeight.Bold) else Small(t("Użyj", "Use"), Ink) { chooseAccount(a) }
+                Small(t("Usuń", "Remove"), Bad) { remove = a }
+            }
         }
     }
-    Item(Icon.ADD, t("Dodaj konto", "Add an account"), t("Zaloguj się kontem Microsoft, na którym masz Minecrafta", "Sign in with a Microsoft account that owns Minecraft")) { signIn() }
+    Card {
+        Heading(Icon.USER, t("Konto Microsoft", "Microsoft account"))
+        Text(t("Oficjalne logowanie. Pozwala grać na serwerach premium.", "The official sign-in. Lets you play on premium servers."), color = Muted, fontSize = 13.sp)
+        Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft"), Modifier.fillMaxWidth()) { signIn() }
+    }
+    Card {
+        Heading(Icon.USER, t("Konto offline", "Offline account"))
+        Text(t("Tylko nick. Działa w trybie jednego gracza i na serwerach offline.", "Only a nick. Works in singleplayer and on offline servers."), color = Muted, fontSize = 13.sp)
+        Field(nick, "Nick") { nick = it.take(16) }
+        Primary(t("Dodaj", "Add"), Modifier.fillMaxWidth()) {
+            if (!starting) work(t("Dodano konto offline.", "The offline account was added."), always = true, after = ::readAccounts) { Accounts.add(this@AccountsPage, Account.offline(nick.trim())); nick = "" }
+        }
+    }
     remove?.let { a ->
         Dialog(
-            t("Usunąć konto ${a.name} z telefonu?", "Remove ${a.name} from the phone?"), t("Światy i ustawienia zostają. Żeby znów grać na tym koncie, trzeba się będzie zalogować.", "Worlds and settings stay. To play on this account again, you will have to sign in."),
+            t("Usunąć konto ${a.name} z telefonu?", "Remove ${a.name} from the phone?"),
+            if (a.offline) t("Światy i ustawienia zostają. To konto dodasz znów, wpisując ten sam nick.", "Worlds and settings stay. Type the same nick to add this account again.")
+            else t("Światy i ustawienia zostają. Żeby znów grać na tym koncie, trzeba się będzie zalogować.", "Worlds and settings stay. To play on this account again, you will have to sign in."),
             t("Usuń z telefonu", "Remove"), { remove = null; removeAccount(a) }, t("Anuluj", "Cancel"), { remove = null },
         )
     }

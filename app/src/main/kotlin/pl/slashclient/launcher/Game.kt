@@ -28,6 +28,10 @@ class Settings(private val context: Context) {
     var heat: Boolean
         get() = prefs.getBoolean("heat", false)
         set(v) = prefs.edit().putBoolean("heat", v).apply()
+    /** "pl", "en", or empty for the language of the phone. */
+    var language: String
+        get() = prefs.getString("language", "")!!
+        set(v) = prefs.edit().putString("language", v).apply()
     /** Whether a newer launcher downloads on its own. */
     var updates: Boolean
         get() = prefs.getBoolean("updates", true)

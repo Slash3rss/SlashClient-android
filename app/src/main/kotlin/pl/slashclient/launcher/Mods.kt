@@ -165,6 +165,13 @@ object Mods {
     fun versions(project: String, kind: Kind, games: List<String>): List<JSONObject> =
         JSONArray(ask("/project/$project/version?game_versions=${enc(JSONArray(games).toString())}&loaders=${enc(JSONArray(listOf(kind.loader)).toString())}")).objects()
 
+    /** Those for a version of the game typed whole, or with the typed words in their numbers. */
+    fun search(versions: List<JSONObject>, text: String): List<JSONObject> {
+        val asked = text.trim()
+        val exact = versions.filter { v -> v.getJSONArray("game_versions").let { a -> (0 until a.length()).any { a.getString(it) == asked } } }
+        return exact.ifEmpty { versions.filter { v -> (v.getJSONArray("game_versions").let { a -> (0 until a.length()).map(a::getString) } + v.optString("version_number")).any { it.contains(asked, ignoreCase = true) } } }
+    }
+
     /** The newest file for the newest of these games; `games` go from the newest too. */
     fun forNewest(versions: List<JSONObject>, games: List<String>) =
         versions.minByOrNull { v -> v.getJSONArray("game_versions").let { a -> (0 until a.length()).minOfOrNull { games.indexOf(a.getString(it)).let { i -> if (i < 0) games.size else i } } ?: games.size } }

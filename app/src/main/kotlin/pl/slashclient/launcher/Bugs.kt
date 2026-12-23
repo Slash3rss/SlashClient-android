@@ -74,7 +74,7 @@ class Votes(val enabled: Boolean, val at: Long) {
             return try {
                 go()
             } catch (e: SocialError) {
-                if (a == null || e.code != "mc_not_linked" && e.code != "mc_account_not_linked") throw e
+                if (a == null || a.offline || e.code != "mc_not_linked" && e.code != "mc_account_not_linked") throw e
                 s.signInMinecraft(a)
                 go()
             }

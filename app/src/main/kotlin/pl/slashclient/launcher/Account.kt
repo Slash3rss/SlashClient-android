@@ -11,6 +11,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyStore
 import java.util.Locale
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -19,13 +20,36 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Every text in the app: Polish for phones in Polish, English for the rest. */
-fun t(pl: String, en: String) = if (Locale.getDefault().language == "pl") pl else en
+/** The language chosen in the settings, "pl" or "en"; empty for the phone's own. */
+@Volatile
+var language = ""
+
+/** Every text in the app: Polish for phones in Polish, English for the rest, unless the player chose one. */
+fun t(pl: String, en: String) = if (language.ifEmpty { Locale.getDefault().language } == "pl") pl else en
+
+/** The launcher and the game are separate processes, and each has to know the chosen language before its first text. */
+class SlashApp : android.app.Application() {
+    override fun onCreate() {
+        super.onCreate()
+        language = Settings(this).language
+    }
+}
 
 /** A problem the player should read about, in words for them. */
 open class Problem(message: String) : IOException(message)
 
-data class Account(val name: String, val uuid: String, val xuid: String, val token: String, val refresh: String, val expiresAt: Long)
+data class Account(val name: String, val uuid: String, val xuid: String, val token: String, val refresh: String, val expiresAt: Long) {
+    /** Only a nick, for own worlds and servers that do not ask Mojang. */
+    val offline get() = refresh.isEmpty()
+
+    companion object {
+        /** With the same UUID that Minecraft itself and the PC launcher give this nick. */
+        fun offline(name: String): Account {
+            if (!Regex("[A-Za-z0-9_]{3,16}").matches(name)) throw Problem(t("Nick musi mieć 3–16 znaków: litery bez polskich znaków, cyfry lub podkreślnik.", "A nick has 3–16 characters: letters a–z, digits or an underscore."))
+            return Account(name, UUID.nameUUIDFromBytes("OfflinePlayer:$name".toByteArray()).toString(), "0", "0", "", 0)
+        }
+    }
+}
 
 /** Everyone signed in on this phone, and which of them plays. */
 class Saved(val all: List<Account>, private val current: String?) {
@@ -81,7 +105,7 @@ object Accounts {
             "$MS/token",
             mapOf("grant_type" to "urn:ietf:params:oauth:grant-type:device_code", "client_id" to CLIENT_ID, "device_code" to code.device),
         )
-        if (status == 200) return minecraft(body).also { a -> change(context) { it.with(a).choose(a.uuid) } }
+        if (status == 200) return minecraft(body).also { add(context, it) }
         when (body.optString("error")) {
             "authorization_pending", "slow_down" -> return null
             "expired_token" -> throw Problem(t("Kod wygasł. Spróbuj ponownie.", "The code expired. Try again."))
@@ -99,13 +123,13 @@ object Accounts {
 
     private fun renew(context: Context, uuid: String?, left: Long): Account? {
         val old = saved(context).run { if (uuid == null) chosen else all.firstOrNull { it.uuid == uuid } } ?: return null
-        if (old.refresh.isEmpty() || old.expiresAt - System.currentTimeMillis() > left) return old
+        if (old.offline || old.expiresAt - System.currentTimeMillis() > left) return old
         val (status, body) = try {
             post("$MS/token", mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID, "refresh_token" to old.refresh, "scope" to SCOPE))
         } catch (e: IOException) {
             return old
         }
-        if (status in 400..499) throw Problem(t("Sesja konta ${old.name} wygasła. Wybierz „Dodaj konto” i zaloguj się na nie jeszcze raz.", "The session of ${old.name} expired. Choose “Add an account” and sign in to it again."))
+        if (status in 400..499) throw Problem(t("Sesja konta ${old.name} wygasła. Wejdź w „Konta” i zaloguj się na nie jeszcze raz.", "The session of ${old.name} expired. Open “Accounts” and sign in to it again."))
         if (status != 200) return old
         return try {
             // not one the player removed in the meantime
@@ -229,6 +253,8 @@ object Accounts {
     fun load(context: Context) = saved(context).chosen
 
     fun choose(context: Context, uuid: String) = change(context) { it.choose(uuid) }
+
+    fun add(context: Context, a: Account) = change(context) { it.with(a).choose(a.uuid) }
 
     /** Only from this phone: nothing changes at Microsoft. */
     fun remove(context: Context, uuid: String) = change(context) { it.without(uuid) }

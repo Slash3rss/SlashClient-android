@@ -47,7 +47,9 @@ class Skin(val png: ByteArray, val slim: Boolean) {
             val b = BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }) ?: return null
             if (b.height == 64) return b
             val out = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-            for (y in 0 until 32) for (x in 0 until 64) out.setPixel(x, y, b.getPixel(x, y))
+            // the oldest skins have no transparency: the game then shows no hat, not a black box
+            val hat = (0 until 32).any { y -> (32 until 64).any { x -> b.getPixel(x, y) ushr 24 < 128 } }
+            for (y in 0 until 32) for (x in 0 until 64) if (hat || x < 32 || y >= 16) out.setPixel(x, y, b.getPixel(x, y))
             for ((from, to) in listOf(0 to 16, 40 to 32)) for (y in 0 until 16) for (x in 0 until 16) {
                 val mirrored = when {
                     y < 4 -> if (x in 4..7) 11 - x else if (x in 8..11) 19 - x else continue
@@ -75,7 +77,10 @@ object Skins {
 
     /** The skin others see now, or null when the account has only a default one. */
     fun current(account: Account): Skin? {
-        val body = fetch("https://sessionserver.mojang.com/session/minecraft/profile/${account.uuid.replace("-", "")}")
+        // an offline one looks like the bought account of the same nick, as on a PC
+        val id = if (!account.offline) account.uuid.replace("-", "") else String(fetch("https://api.mojang.com/users/profiles/minecraft/${account.name}")).let { if (it.isEmpty()) "" else JSONObject(it).optString("id") }
+        if (id.isEmpty()) return null
+        val body = fetch("https://sessionserver.mojang.com/session/minecraft/profile/$id")
         if (body.isEmpty()) return null
         val props = JSONObject(String(body)).getJSONArray("properties")
         val value = (0 until props.length()).map { props.getJSONObject(it) }.first { it.getString("name") == "textures" }.getString("value")
@@ -113,7 +118,7 @@ object Skins {
         when (status) {
             200, 204 -> {}
             400 -> throw Problem(refused)
-            401, 403 -> throw Problem(t("Sesja wygasła. Wybierz „Dodaj konto” i zaloguj się jeszcze raz.", "The session expired. Choose “Add an account” and sign in again."))
+            401, 403 -> throw Problem(t("Sesja wygasła. Wejdź w „Konta” i zaloguj się jeszcze raz.", "The session expired. Open “Accounts” and sign in again."))
             429 -> throw Problem(t("Za dużo zmian naraz. Spróbuj za minutę.", "Too many changes at once. Try again in a minute."))
             else -> throw IOException("Minecraft $status")
         }

@@ -85,7 +85,7 @@ object GameLink : ServiceConnection, Handler.Callback {
         hello.putString("key", key)
         hello.putString("version", profile.version)
         hello.putString("mod", Mods.describe(File(profile.dir, "mods/slashclient-hud.jar"))?.version ?: "0")
-        account(account.uuid, account.name, account.refresh.isEmpty())
+        account(account.uuid, account.name, account.offline)
         context.applicationContext.run { bindService(Intent(this, BridgeService::class.java), this@GameLink, Context.BIND_AUTO_CREATE) }
         listOf("-Dslashclient.bridge=http://127.0.0.1:${(Os.getsockname(port) as InetSocketAddress).port}", "-Dslashclient.bridgeKey=$key", "-Dslashclient.game=$game")
     } catch (e: Exception) {
@@ -266,7 +266,7 @@ class BridgeService : Service(), Handler.Callback {
         override val mod get() = version
 
         override fun accounts() = JSONArray(Accounts.saved(app).all.map {
-            JSONObject().put("id", it.uuid).put("name", it.name).put("type", if (it.refresh.isEmpty()) "offline" else "msa").put("current", it.uuid == uuid)
+            JSONObject().put("id", it.uuid).put("name", it.name).put("type", if (it.offline) "offline" else "msa").put("current", it.uuid == uuid)
         })
 
         override fun use(id: String): JSONObject {
@@ -281,13 +281,13 @@ class BridgeService : Service(), Handler.Callback {
             Accounts.choose(app, id)
             uuid = id
             name = now.name
-            offline = now.refresh.isEmpty()
+            offline = now.offline
             linked = 0
             game.send(Message.obtain(null, ACCOUNT).apply { data = Bundle().apply { putString("uuid", id); putString("name", name); putBoolean("offline", offline) } })
             return session(now)
         }
 
-        private fun session(a: Account) = JSONObject().put("type", if (a.refresh.isEmpty()) "offline" else "msa").put("name", a.name).put("uuid", a.uuid).put("accessToken", a.token).put("xuid", a.xuid)
+        private fun session(a: Account) = JSONObject().put("type", if (a.offline) "offline" else "msa").put("name", a.name).put("uuid", a.uuid).put("accessToken", a.token).put("xuid", a.xuid)
 
         override fun session(force: Boolean, uuid: String?): JSONObject? {
             if (uuid != null && uuid.replace("-", "") != this.uuid.replace("-", "")) return null

@@ -119,16 +119,17 @@ class Hit(val page: String, val title: String, val text: String = "", val pictur
 class WikiPage(val title: String, val url: String, val blocks: List<Article.Block>)
 
 /** The wikis from the launcher on a PC. The Polish Minecraft Wiki lives on Fandom, as in the game's own wiki screen. */
-enum class Wiki(val title: String, private val site: Article.Site, private val base: String) {
+enum class Wiki(private val english: String, private val site: Article.Site, private val base: String) {
     SLASHCLIENT("SlashClient", Article.Site(SLASH, { u -> if (u.host == "slashclient.pl") slug(u, Regex("/(?:en/)?wiki/([a-z0-9-]{1,64})/?")) else null }, { it.host == "slashclient.pl" && it.path.startsWith("/wiki/img/") }), "$SLASH/v1/wiki"),
     // its "…CSS.png" are sheets of hundreds of little signs, of which the website shows a piece
     POLISH(
         "Minecraft", Article.Site("https://minecraft.fandom.com", { u -> if (u.host == "minecraft.fandom.com") title(u, "/pl/wiki/") else null }, { it.host == "static.wikia.nocookie.net" && it.path.startsWith("/minecraft_pl_gamepedia/images/") && "CSS" !in it.path }),
         "https://minecraft.fandom.com/pl",
     ),
-    ENGLISH(t("Minecraft (po angielsku)", "Minecraft"), Article.Site("https://minecraft.wiki", { u -> if (u.host == "minecraft.wiki") title(u, "/w/") else null }, { it.host == "minecraft.wiki" && it.path.startsWith("/images/") }), "https://minecraft.wiki"),
+    ENGLISH("Minecraft", Article.Site("https://minecraft.wiki", { u -> if (u.host == "minecraft.wiki") title(u, "/w/") else null }, { it.host == "minecraft.wiki" && it.path.startsWith("/images/") }), "https://minecraft.wiki"),
     SKYUP("SkyUp.pl", Article.Site("https://skyup.pl", { u -> if (u.host == "skyup.pl" || u.host == "wiki.skyup.pl") slug(u, Regex("/wiki/([^/]+)/?")) else null }, { it.host in SKYUP_PICTURES }), "https://skyup.pl/wiki");
 
+    val title get() = if (this == ENGLISH) t("Minecraft (po angielsku)", english) else english
     private val minecraft get() = this == POLISH || this == ENGLISH
 
     /** What to read before searching for anything: the wiki's list of pages, or a few ideas from a wiki too big for one. */

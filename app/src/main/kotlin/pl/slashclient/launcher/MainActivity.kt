@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         // the screen is always dark, also on a phone in light mode
-        if (state?.getBoolean("settings") == true) screen = Screen.SETTINGS // after a change of the scale
+        if (state?.getBoolean("settings") == true) screen = Screen.SETTINGS // after a change of the scale or the language
         SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
         chosen = Profiles.current(this)
         startSocial()
@@ -626,9 +626,8 @@ class MainActivity : ComponentActivity() {
                 { i -> (if (i == null) profile else profiles.getOrNull(i))?.let { ProfileIcon(it, Modifier.size(24.dp)) } },
             )
             Pick(
-                t("Konto", "Account"), account?.name ?: t("Brak konta", "No account"), m,
-                accounts.map { a -> a.name to { chooseAccount(a) } } + (t("Dodaj konto…", "Add an account…") to { signIn() }) +
-                    if (accounts.isEmpty()) emptyList() else listOf(t("Konta Microsoft…", "Microsoft accounts…") to { screen = Screen.ACCOUNTS }),
+                t("Konto", "Account"), account?.label ?: t("Brak konta", "No account"), m,
+                accounts.map { a -> a.label to { chooseAccount(a) } } + (t("Dodaj konto…", "Add an account…") to { screen = Screen.ACCOUNTS }),
                 { i -> if (i == null) PlayerHead(account, Modifier.size(24.dp)) else accounts.getOrNull(i)?.let { PlayerHead(it, Modifier.size(24.dp)) } },
             )
         }
@@ -693,7 +692,7 @@ class MainActivity : ComponentActivity() {
         if (!starting) work(null, always = true, after = ::readAccounts) {
             Accounts.remove(this, a.uuid)
             // the chats belong to whoever signed in, not to the phone
-            social?.let { if (Accounts.load(this) == null && it.state.value.signedIn) it.signOut() }
+            social?.let { if (Accounts.saved(this).all.all(Account::offline) && it.state.value.signedIn) it.signOut() }
         }
     }
 
@@ -770,6 +769,10 @@ class MainActivity : ComponentActivity() {
         Card {
             Heading(Icon.PALETTE, t("Wygląd", "Look"))
             Toggle(t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), seasonal) { seasonal = it; s.seasonal = it; dress() }
+        }
+        Choice(Icon.WEB, t("Język launchera", "Launcher language"), t("Język gry zmienisz w opcjach Minecrafta.", "The game's language is in Minecraft's own options."), listOf("" to t("Jak w telefonie", "Same as the phone"), "pl" to "Polski", "en" to "English"), s.language) {
+            // made anew like for the size below, so no text stays in the old language
+            if (working) message = t("Poczekaj, aż launcher skończy.", "Wait for the launcher to finish.") else if (it != s.language) { s.language = it; language = it; recreate() }
         }
         Choice(Icon.SEARCH, t("Wielkość interfejsu", "Interface size"), t("Napisy i przyciski w launcherze. Gry nie zmienia.", "Text and buttons in the launcher. The game stays as it is."), listOf(80 to t("Mała", "Small"), 88 to t("Zwykła", "Normal"), 100 to t("Duża", "Large"), 115 to t("Bardzo duża", "Very large")), s.scale) {
             // the screen is made anew, which would stop what is going on

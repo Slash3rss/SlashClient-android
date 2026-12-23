@@ -532,8 +532,9 @@ private fun span(games: List<String>) = if (games.size > 1) "${games.last()}–$
 
 /** Every version of a project that works with these versions of the game. */
 @Composable
-private fun Versions(f: Found, kind: Kind, games: List<String>, close: () -> Unit, pick: (org.json.JSONObject) -> Unit) {
+private fun MainActivity.Versions(f: Found, kind: Kind, games: List<String>, close: () -> Unit, pick: (org.json.JSONObject) -> Unit) {
     var trouble by remember { mutableStateOf(false) }
+    var asked by remember { mutableStateOf("") }
     val list by produceState<List<org.json.JSONObject>?>(null) {
         try { value = withContext(Dispatchers.IO) { Mods.versions(f.project, kind, games) } } catch (e: java.io.IOException) { trouble = true }
     }
@@ -545,13 +546,18 @@ private fun Versions(f: Found, kind: Kind, games: List<String>, close: () -> Uni
             if (trouble) Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet.", "Modrinth could not be reached. Check your connection."), color = Bad)
             else if (all == null) Text(t("Wczytuję…", "Loading…"), color = Muted)
             else if (all.isEmpty()) Text(t("Brak wersji dla Minecrafta ${span(games)}.", "No version for Minecraft ${span(games)}."), color = Muted)
-            else LazyColumn(Modifier.heightIn(max = 460.dp)) {
-                items(all) { v ->
-                    val type = when (v.optString("version_type")) { "beta" -> " beta"; "alpha" -> " alpha"; else -> "" }
-                    val on = v.getJSONArray("game_versions").let { a -> (0 until a.length()).map(a::getString) }.filter { it in games }
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { pick(v) }.padding(horizontal = 4.dp, vertical = 10.dp)) {
-                        Text(v.optString("version_number") + type, fontWeight = FontWeight.Bold)
-                        Text("Minecraft ${on.joinToString()} · ${v.optString("date_published").take(10)}", color = Muted, fontSize = 13.sp)
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field(asked, if (games.size > 1) t("Szukaj, np. 1.21.1", "Search, like 1.21.1") else t("Szukaj numeru wersji", "Search a version number")) { asked = it }
+                val shown = remember(all, asked) { Mods.search(all, asked) }
+                if (shown.isEmpty()) Text(t("Nic nie pasuje do „$asked”.", "Nothing matches “$asked”."), color = Muted)
+                LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    items(shown) { v ->
+                        val type = when (v.optString("version_type")) { "beta" -> " beta"; "alpha" -> " alpha"; else -> "" }
+                        val on = v.getJSONArray("game_versions").let { a -> (0 until a.length()).map(a::getString) }.filter { it in games }
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { pick(v) }.padding(horizontal = 4.dp, vertical = 10.dp)) {
+                            Text(v.optString("version_number") + type, fontWeight = FontWeight.Bold)
+                            Text("Minecraft ${on.joinToString()} · ${v.optString("date_published").take(10)}", color = Muted, fontSize = 13.sp)
+                        }
                     }
                 }
             }
@@ -589,7 +595,7 @@ private fun MainActivity.SkinOf(who: Account?) {
             t("Nie udało się wczytać skina. Sprawdź internet.", "Your skin could not be loaded. Check your connection.")
         }
         // without them the page still works, so a failure here only leaves the capes out
-        if (who != null) try {
+        if (who != null && !who.offline) try {
             capes = withContext(Dispatchers.IO) { Accounts.fresh(this@SkinOf)?.takeIf { it.uuid == who.uuid }?.let(Skins::capes).orEmpty() }
         } catch (e: java.io.IOException) {
             android.util.Log.w("SlashClient", "capes", e)
@@ -607,7 +613,7 @@ private fun MainActivity.SkinOf(who: Account?) {
     Card {
         if (who != null) Text(who.name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         if (shown != null) SkinView(shown, Modifier.fillMaxWidth().height(320.dp), cape = (tried ?: capes.firstOrNull { it.worn })?.picture, back = tried != null) else Text(note, color = Muted)
-        if (shown != null) Text(if (picked != null || tried != null) t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") else t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."), color = Muted, fontSize = 13.sp)
+        if (shown != null) Text(if (picked != null || tried != null) t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") else if (who?.offline == true) t("Konto offline: to skin gracza premium o tym samym nicku. Na serwerach offline inni zobaczą domyślny skin.", "An offline account: this is the skin of the premium player with the same nick. On offline servers others will see the default skin.") else t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."), color = Muted, fontSize = 13.sp)
     }
     picked?.let { p ->
         Choice(Icon.SKIN, t("Ręce", "Arms"), t("Wybierz te, pod które skin był rysowany.", "Pick the ones the skin was drawn for."), listOf(false to t("Zwykłe", "Classic"), true to t("Cienkie", "Slim")), p.slim) { picked = Skin(p.png, it) }
@@ -671,5 +677,5 @@ private fun MainActivity.SkinOf(who: Account?) {
 }
 
 /** The session of this very account: the player may have chosen another one in the meantime. */
-private fun MainActivity.fresh(who: Account) = Accounts.fresh(this)?.takeIf { it.uuid == who.uuid }
+private fun MainActivity.fresh(who: Account) = if (who.offline) throw Problem(t("Skin można zmienić tylko na koncie Microsoft.", "Only a Microsoft account can change its skin.")) else Accounts.fresh(this)?.takeIf { it.uuid == who.uuid }
     ?: throw Problem(t("Wybrane jest już inne konto. Spróbuj jeszcze raz.", "Another account is chosen now. Try again."))

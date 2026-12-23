@@ -117,7 +117,7 @@ internal fun MainActivity.talk(done: String? = null, after: () -> Unit = {}, job
 
 private fun MainActivity.signInFriends(link: Boolean = false) = talk { s ->
     // the player tapped it: nothing signs in by itself
-    val a = Accounts.fresh(this) ?: throw Problem(t("Najpierw zaloguj się kontem Microsoft.", "Sign in with your Microsoft account first."))
+    val a = Accounts.fresh(this)?.takeIf { !it.offline } ?: throw Problem(t("Do tego potrzebne jest konto Microsoft. Wybierz je albo dodaj w „Konta”.", "This needs a Microsoft account. Choose or add one in “Accounts”."))
     s.signInMinecraft(a)
     if (!link) runOnUiThread { askNotes() }
 }
@@ -654,7 +654,7 @@ internal fun MainActivity.AccountPage() = Page(t("Konto i czat", "Account and ch
             Heading(Icon.USER, t("Konta Minecraft", "Minecraft accounts"))
             Text(me.minecraft.joinToString { it.second }.ifEmpty { t("Żadne nie jest podpięte.", "None is linked.") }, color = Muted)
             val a = account
-            if (a != null && me.minecraft.none { it.first == a.uuid.replace("-", "") }) TextButton({ signInFriends(link = true) }) { Text(t("Podepnij ${a.name}", "Link ${a.name}")) }
+            if (a != null && !a.offline && me.minecraft.none { it.first == a.uuid.replace("-", "") }) TextButton({ signInFriends(link = true) }) { Text(t("Podepnij ${a.name}", "Link ${a.name}")) }
         }
     }
     state.me?.let { BadgeChoice(it) }
