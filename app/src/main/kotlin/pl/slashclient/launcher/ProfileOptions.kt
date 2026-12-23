@@ -149,7 +149,7 @@ object Weak {
 }
 
 /** A profile's mods and their settings as they were at `at`. */
-class Snapshot(val dir: File, val at: Long, val label: String, val version: String, val size: Long)
+class Snapshot(val dir: File, val at: Long, val label: String, val version: String, val size: Long, val kind: String = "")
 
 /** Copies of a profile's mods and settings of mods, made by hand and before a change of the version; worlds have copies of their own. */
 object Snapshots {
@@ -159,7 +159,7 @@ object Snapshots {
 
     fun list(p: Profile): List<Snapshot> = File(p.dir, FOLDER).listFiles().orEmpty().mapNotNull { d ->
         try {
-            JSONObject(File(d, "snapshot.json").readText()).let { Snapshot(d, it.getLong("at"), it.optString("label"), it.getString("version"), it.optLong("size")) }
+            JSONObject(File(d, "snapshot.json").readText()).let { Snapshot(d, it.getLong("at"), it.optString("label"), it.getString("version"), it.optLong("size"), if (it.has("kind")) it.getString("kind") else p.kind) }
         } catch (e: IOException) {
             null
         } catch (e: JSONException) {
@@ -175,11 +175,11 @@ object Snapshots {
         val part = File(root, "new.part").apply { deleteRecursively(); mkdirs() }
         try {
             for (f in from) f.copyRecursively(File(part, "files/${f.name}"))
-            File(part, "snapshot.json").writeText(JSONObject().put("at", now).put("label", label).put("version", p.version).put("size", size).toString())
+            File(part, "snapshot.json").writeText(JSONObject().put("at", now).put("label", label).put("version", p.version).put("kind", p.kind).put("size", size).toString())
             val to = File(root, "$now")
             if (!part.renameTo(to)) throw IOException("snapshot not moved")
             list(p).drop(MOST).forEach { it.dir.deleteRecursively() }
-            return Snapshot(to, now, label, p.version, size)
+            return Snapshot(to, now, label, p.version, size, p.kind)
         } finally {
             part.deleteRecursively()
         }
@@ -210,7 +210,7 @@ object Snapshots {
             throw e
         }
         stage.deleteRecursively()
-        return Profiles.toVersion(p, s.version)
+        return Profiles.toVersion(p.copy(kind = s.kind), s.version)
     }
 }
 

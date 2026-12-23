@@ -107,7 +107,7 @@ class ServiceTest {
     fun packsThatCannotRunHereSayWhy() {
         fun index(needs: String, more: String = "") = "modrinth.index.json" to """{"name":"P","files":[$more],"dependencies":{$needs}}"""
         fun refused(f: File) = assertThrows(Problem::class.java) { ProfilePack.open(f, versions) }.message!!
-        assertTrue("NeoForge" in refused(pack(index(""""minecraft":"26.3","neoforge":"1""""))))
+        assertEquals(Loader.NEOFORGE.kind, ProfilePack.open(pack(index(""""minecraft":"26.3","neoforge":"1"""")), listOf("26.3")).kind)
         assertTrue("1.21.4" in refused(pack(index(""""minecraft":"1.21.4","fabric-loader":"1""""))))
         refused(pack("manifest.json" to "{}"))
         refused(put(File(files, "x"), "nie zip"))

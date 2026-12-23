@@ -15,7 +15,7 @@ data class Profile(
     val memory: Int = 0,
     /** Whose account plays here; empty for the one chosen in the launcher. */
     val account: String = "",
-    /** PLAIN or NO_HUD; empty for Fabric with our mod. */
+    /** PLAIN, NO_HUD or another loader (Loader.kind); empty for Fabric with our mod. */
     val kind: String = "",
     /** The mode for slower phones: "light", "lighter" or empty (Weak). */
     val weak: String = "",
@@ -25,7 +25,13 @@ data class Profile(
 ) {
     /** The game itself, without Fabric and mods. */
     val plain get() = kind == PLAIN || Mojang.modless(version)
+    val loader get() = Loader.of(kind)
 
+    /** The name of its game's files: every loader builds its own on top of a version. */
+    val game get() = if (plain || loader == Loader.FABRIC) version else "$version+${loader.word}"
+
+    /** For lists: the version, and the loader when it is not the usual one. */
+    val about get() = "Minecraft $version" + if (plain || loader == Loader.FABRIC) "" else " ${loader.title}"
 
     /** What the launcher calls it in its own notes: the folder never changes, the name can. */
     fun key(files: File) = dir.relativeTo(files).invariantSeparatorsPath
@@ -86,6 +92,15 @@ object Profiles {
     fun toVersion(p: Profile, version: String): Profile {
         File(p.dir, "installed").delete()
         return save(p.copy(version = version, name = if (p.name == "Minecraft ${p.version}") "Minecraft $version" else p.name))
+    }
+
+    /** The same profile with other mods. Those for another loader are switched off, or the game would stop at them; returns their names too. */
+    fun toKind(p: Profile, kind: String): Pair<Profile, List<String>> {
+        File(p.dir, "installed").delete()
+        val now = save(p.copy(kind = kind))
+        val off = if (now.plain) emptyList() else Mods.list(now).filter { it.on && !Mods.fits(it, now) }
+        off.forEach { Mods.turn(it, false) }
+        return now to off.map { it.name }
     }
 
     fun rename(p: Profile, name: String) = save(p.copy(name = name.trim().ifEmpty { "Minecraft ${p.version}" }))

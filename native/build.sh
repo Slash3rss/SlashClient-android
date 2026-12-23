@@ -23,7 +23,7 @@ build shaderc third_party/shaderc shaderc_shared -DSHADERC_SKIP_TESTS=ON -DSHADE
 wait
 STRIP=$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe
 put() { cp "$(ls $B/$1 | head -1)" $OUT/$2 && $STRIP --strip-unneeded $OUT/$2; }
-for l in lwjgl lwjgl_opengl lwjgl_stb lwjgl_vma lwjgl_tinyfd lwjgl333 lwjgl333_opengl lwjgl333_stb lwjgl341_vma glfw slashgame slashvulkan; do put slash/lib$l.so lib$l.so; done
+for l in lwjgl lwjgl_opengl lwjgl_stb lwjgl_vma lwjgl_tinyfd lwjgl333 lwjgl333_opengl lwjgl333_stb lwjgl341_vma glfw slashgame slashvulkan slashz; do put slash/lib$l.so lib$l.so; done
 put sdl/libSDL3.so libSDL3.so
 if [ $ABI = arm64-v8a ]; then # the driver itself comes from tools/turnip.sh
   put slash/libslashdriver.so libslashdriver.so

@@ -25,7 +25,7 @@ object Storage {
         val worlds = all("saves")
         val mods = all("mods")
         val copies = all("backups") + all(Snapshots.FOLDER)
-        val used = profiles.filter { !it.deleted && it.version in versions }.map { it.version }.distinct().associateWith { v -> Install.files(context, v) }
+        val used = profiles.filter { !it.deleted && it.version in versions }.groupBy { it.version }.mapValues { (_, same) -> same.map { it.game }.distinct().flatMap { Install.files(context, it) } }
         return Use(game, worlds, mods, copies, (size(files) - game - worlds - mods - copies).coerceAtLeast(0), unused(files, used))
     }
 

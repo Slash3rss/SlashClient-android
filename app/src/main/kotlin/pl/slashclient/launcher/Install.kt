@@ -46,7 +46,7 @@ class GameFile(line: String) {
 object Install {
     sealed interface State {
         data object Idle : State
-        class Working(val done: Long, val total: Long) : State
+        class Working(val done: Long, val total: Long, /** What it does when it is not a download. */ val note: String = "") : State
         class Failed(val message: String) : State
         data object Ready : State
     }
@@ -77,7 +77,7 @@ object Install {
     fun hud(context: Context, version: String) = own(context).filter { "hud.txt" in context.assets.list("versions/$it")!! }.let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
 
     /** Whether the game of this profile has our mod. */
-    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && hud(context, p.version) != null
+    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && !p.loader.installer && hud(context, p.version) != null
 
     /** Those of `versions` in which our mod runs. */
     fun modded(context: Context, versions: List<String>) = own(context).map { launch(context, it).optString("mod") }.let { ranges -> versions.filter { v -> ranges.any { Mojang.within(v, it) } } }
@@ -135,22 +135,22 @@ object Install {
 
     @Synchronized
     fun fetchIndex(context: Context, profile: Profile) {
-        Mojang.prepare(context, profile.version, build(context))
-        missing(context.filesDir, profile, listed(context, profile.version).filter { it.isIndex() }).forEach { download(it, place(context.filesDir, profile, it.path)) {} }
+        Mojang.prepare(context, profile, build(context))
+        missing(context.filesDir, profile, listed(context, profile.game).filter { it.isIndex() }).forEach { download(it, place(context.filesDir, profile, it.path)) {} }
     }
 
     /** A file gets its name only after its hash was checked, so its size is enough to know it is whole. */
     fun missing(files: File, profile: Profile, list: List<GameFile>) = list.filter { place(files, profile, it.path).length() != it.size }
 
-    fun missing(context: Context, profile: Profile) = missing(context.filesDir, profile, files(context, profile.version))
+    fun missing(context: Context, profile: Profile) = missing(context.filesDir, profile, files(context, profile.game))
 
     /** Downloads what is missing and unpacks Java; blocks until done. Interrupted, it goes on from the last whole file. */
     fun run(context: Context, profile: Profile) {
         val dir = profile.dir
         unsupported(profile.version, versions(context))?.let { throw Problem(it) }
         fetchIndex(context, profile)
-        val files = files(context, profile.version)
-        val todo = missing(context, profile)
+        val files = files(context, profile.game)
+        val (made, todo) = missing(context, profile).partition { it.url == Loaders.MADE }
         val left = todo.sumOf { it.size }
         val total = files.sumOf { it.size }
         val needJava = !javaReady(context)
@@ -165,6 +165,15 @@ object Install {
         report()
         if (needJava) unpackJava(context)
         downloadAll(todo.map { it to place(context.filesDir, profile, it.path) }) { done.addAndGet(it.toLong()); report() }
+        copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
+        if (made.isNotEmpty() || !Loaders.built(context.filesDir, profile)) {
+            state.value = State.Working(0, 0, t("Instalowanie ${profile.loader.title}. Za pierwszym razem trwa to kilka minut…", "Installing ${profile.loader.title}. The first time it takes a few minutes…"))
+            Loaders.install(context, profile)
+            Mojang.forget(context.filesDir, profile)
+            Mojang.prepare(context, profile, build(context))
+            // the installer has downloaded nearly all of it itself
+            downloadAll(missing(context, profile).map { it to place(context.filesDir, profile, it.path) }) {}
+        }
         // an older Fabric API of ours next to the new one would stop the game
         val ours = files.map { place(context.filesDir, profile, it.path) }.toSet()
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
@@ -173,8 +182,7 @@ object Install {
         val mod = hud(context, profile.version)?.takeIf { files.any { it.path.startsWith("mods/fabric-api-") } } // which it needs
         if (mod != null) putHud(context.assets.open("hud.zip"), context.assets.open("versions/$mod/hud.txt").bufferedReader().use { it.readLines() }, hud)
         else hud.delete()
-        copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
-        val launch = launch(context, profile.version)
+        val launch = launch(context, profile.game)
         if (launch.optBoolean("lwjgl2")) listOf("lwjgl2.jar", "applet.jar").forEach { copyAsset(context, it, File(context.filesDir, it)) }
         if (launch.optBoolean("named")) launch.getString("assetIndex").let { index ->
             // before 1.6 they lie in the profile, where the game itself used to download them
@@ -239,7 +247,7 @@ object Install {
     }
 
     /** Everything is on the phone and from this version of the app. */
-    fun ready(context: Context, profile: Profile) = profile.version in versions(context) && listed(context, profile.version).isNotEmpty() && javaReady(context) && marker(profile.dir).let { it.exists() && it.readText() == build(context) } &&
+    fun ready(context: Context, profile: Profile) = profile.version in versions(context) && listed(context, profile.game).isNotEmpty() && Loaders.built(context.filesDir, profile) && javaReady(context) && marker(profile.dir).let { it.exists() && it.readText() == build(context) } &&
         missing(context, profile).isEmpty()
 
     private fun marker(dir: File) = File(dir, "installed")

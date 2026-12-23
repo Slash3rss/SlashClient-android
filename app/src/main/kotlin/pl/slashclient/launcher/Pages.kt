@@ -183,7 +183,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     fun change(p: Profile) {
         Profiles.save(p)
         // in another version it can need files that are not here yet
-        if (p.dir == profile.dir) if (p.version != version) choose(p) else chosen = p
+        if (p.dir == profile.dir) if (p.version != version || p.kind != profile.kind) choose(p) else chosen = p
         round++
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -201,7 +201,7 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
                 ProfileIcon(p, Modifier.size(40.dp))
                 Column {
                     Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (p == profile) look.light else Ink)
-                    Text(if (p == profile) t("Minecraft ${p.version} · wybrany", "Minecraft ${p.version} · chosen") else "Minecraft ${p.version}", color = Muted, fontSize = 13.sp)
+                    Text(if (p == profile) t("${p.about} · wybrany", "${p.about} · chosen") else p.about, color = Muted, fontSize = 13.sp)
                 }
             }
             Tool(Icon.EDIT, t("Zmień: ${p.name}", "Change: ${p.name}")) { opened = if (opened == p.dir) null else p.dir }
@@ -296,7 +296,7 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) work(t("Profil zapisany do pliku.", "The profile was saved to a file.")) {
-            ProfilePack.write(p, Game.loader(this, p.version), worlds, contentResolver.openOutputStream(uri, "wt")!!, links = ProfilePack::modrinth)
+            ProfilePack.write(p, Loaders.version(this, p), worlds, contentResolver.openOutputStream(uri, "wt")!!, links = ProfilePack::modrinth)
         }
     }
     Field(newName, t("Nazwa", "Name")) { newName = it.take(40) }
@@ -360,11 +360,11 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     var remove by remember { mutableStateOf<Mod?>(null) }
     var progress by remember { mutableStateOf("") }
     val games = if (kind == Kind.MODPACKS) remember { Install.releases(this@ModsPage).filterNot(Mojang::modless) } else listOf(version)
-    LaunchedEffect(asked, pages, version, kind) {
+    LaunchedEffect(asked, pages, version, kind, profile.kind) {
         trouble = false
         if (pages == 1) found = null
         try {
-            val more = withContext(Dispatchers.IO) { Mods.search(asked, kind, games, (pages - 1) * 20) }
+            val more = withContext(Dispatchers.IO) { Mods.search(asked, kind, games, (pages - 1) * 20, kind.loaders(profile)) }
             found = (found.orEmpty() + more).distinctBy { it.project }
         } catch (e: java.io.IOException) {
             trouble = true
@@ -426,12 +426,12 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     }
     Text(
         when (kind) {
-            Kind.MODS -> if (Mojang.modless(version)) t("Minecraft $version działa na telefonie bez modów. Mody są od wersji 1.14.", "Minecraft $version runs without mods on a phone. Mods start with version 1.14.") else if (profile.plain) t("Ten profil to czysta gra, więc mody w nim nie działają. Zmienisz to w zakładce Profile.", "This profile is the plain game, so mods do not work in it. You can change that under Profiles.") else t("Mody z profilu „${profile.name}” (Minecraft $version, Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, Fabric). Mods written only for computers may not start on a phone.")
+            Kind.MODS -> if (Mojang.modless(version)) t("Minecraft $version działa na telefonie bez modów. Mody są od wersji 1.14.", "Minecraft $version runs without mods on a phone. Mods start with version 1.14.") else if (profile.plain) t("Ten profil to czysta gra, więc mody w nim nie działają. Zmienisz to w zakładce Profile.", "This profile is the plain game, so mods do not work in it. You can change that under Profiles.") else t("Mody z profilu „${profile.name}” (Minecraft $version, ${profile.loader.title}). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “${profile.name}” (Minecraft $version, ${profile.loader.title}). Mods written only for computers may not start on a phone.")
             Kind.PACKS -> t("Paczki zasobów z profilu „${profile.name}”. Włączysz je w grze: Opcje, Paczki zasobów.", "Resource packs of the profile “${profile.name}”. Turn them on in the game: Options, Resource Packs.")
-            Kind.SHADERS -> t("Shadery wymagają moda Iris z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w grze: Opcje, Ustawienia grafiki, Paczki shaderów.", "Shaders need the Iris mod from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game: Options, Video Settings, Shader Packs.")
+            Kind.SHADERS -> t("Shadery wymagają moda Iris (w Forge: Oculus) z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w grze: Opcje, Ustawienia grafiki, Paczki shaderów.", "Shaders need the Iris mod (on Forge: Oculus) from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game: Options, Video Settings, Shader Packs.")
             Kind.DATAPACKS -> if (world == null) t("Datapack instaluje się do wybranego świata, a w tym profilu nie ma jeszcze żadnego. Najpierw stwórz świat w grze.", "A datapack is installed into a chosen world, and this profile has none yet. Create a world in the game first.")
                 else t("Datapack instaluje się do wybranego świata i zadziała, gdy znowu go otworzysz.", "A datapack is installed into a chosen world and works when you open it again.")
-            Kind.MODPACKS -> t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica i Minecrafta ${span(games)}. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric and Minecraft ${span(games)} work. Big packs written for computers may not start on a phone.")
+            Kind.MODPACKS -> t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica, Quilta, NeoForge i Forge. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric, Quilt, NeoForge and Forge work. Big packs written for computers may not start on a phone.")
         },
         color = Muted, fontSize = 13.sp,
     )
@@ -470,10 +470,10 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     /** Without a version chosen by the player it is the newest one that fits. */
     fun add(f: Found, version: org.json.JSONObject? = null) {
         if (kind == Kind.MODPACKS) unpack { pack ->
-            val v = version ?: Mods.versions(f.project, kind, games).let { all ->
+            val v = version ?: Mods.versions(f.project, kind, games, kind.loaders(profile)).let { all ->
                 // authors also update their packs for older games, so the newest file is not always for the newest game
                 Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games)
-            } ?: throw Problem(t("Ta paczka nie ma wersji dla Fabrica i Minecrafta ${span(games)}.", "This pack has no version for Fabric and Minecraft ${span(games)}."))
+            } ?: throw Problem(t("Ta paczka nie ma wersji dla Minecrafta ${span(games)}.", "This pack has no version for Minecraft ${span(games)}."))
             Mods.download(v, pack, kind.end)
         }
         else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project, version?.let { Mods.chosen(place, f.project, it) }, sharing()) }
@@ -527,7 +527,7 @@ private fun MainActivity.Versions(f: Found, kind: Kind, games: List<String>, clo
     var trouble by remember { mutableStateOf(false) }
     var asked by remember { mutableStateOf("") }
     val list by produceState<List<org.json.JSONObject>?>(null) {
-        try { value = withContext(Dispatchers.IO) { Mods.versions(f.project, kind, games) } } catch (e: java.io.IOException) { trouble = true }
+        try { value = withContext(Dispatchers.IO) { Mods.versions(f.project, kind, games, kind.loaders(profile)) } } catch (e: java.io.IOException) { trouble = true }
     }
     AlertDialog(
         close, containerColor = Panel, shape = RoundedCornerShape(16.dp),

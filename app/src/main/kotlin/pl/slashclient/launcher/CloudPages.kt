@@ -82,7 +82,7 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
         var other = false
         work(null, after = { got.read(); if (other) clash = p }) {
             try {
-                Cloud.keep(s, p, there, limits.optLong("maxBytes"), cacheDir, Build.MODEL, force) { f -> ProfilePack.write(p, Game.loader(this, p.version), false, f.outputStream(), links = ProfilePack::modrinth) }
+                Cloud.keep(s, p, there, limits.optLong("maxBytes"), cacheDir, Build.MODEL, force) { f -> ProfilePack.write(p, Loaders.version(this, p), false, f.outputStream(), links = ProfilePack::modrinth) }
                 message = t("Profil „${p.name}” jest na koncie. Pobierzesz go na komputerze i na innym telefonie.", "The profile “${p.name}” is on your account. You can get it on a PC and on another phone.")
             } catch (e: SocialError) {
                 if (e.code == "cloud_conflict") other = true else throw e
@@ -93,11 +93,12 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
         Heading(Icon.CLOUD, t("Na koncie: ${list.size} z ${limits.optInt("maxProfiles")}", "On the account: ${list.size} of ${limits.optInt("maxProfiles")}"))
         Note(t("Zajęte: ${mb(limits.optLong("used"))} z ${mb(limits.optLong("quotaBytes"))}. Pobranie zawsze tworzy nowy profil, a Twoje zostają bez zmian.", "Used: ${mb(limits.optLong("used"))} of ${mb(limits.optLong("quotaBytes"))}. A download always makes a new profile, and yours stay as they are."))
         for (c in list) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val fits = c.optString("gameVersion") in versions && (c.optString("loader") == "fabric" || c.optString("loader") == "vanilla")
+            val own = Loader.entries.firstOrNull { it.word == c.optString("loader") }
+            val fits = c.optString("gameVersion") in versions && (own?.may(c.optString("gameVersion")) ?: true)
             Column(Modifier.weight(1f)) {
                 Text(c.optString("name"), fontWeight = FontWeight.Bold)
                 Note(listOf("Minecraft ${c.optString("gameVersion")} ${loader(c)}", mb(c.optLong("size")), c.optString("device"), ago(c.optLong("updatedAt"))).filter { it.isNotBlank() }.joinToString(" · "))
-                if (!fits) Text((if (c.optString("loader") == "fabric") Install.unsupported(c.optString("gameVersion"), versions) else null) ?: t("Na telefonie działają tylko profile z Fabric.", "Only Fabric profiles work on a phone."), color = Gold)
+                if (!fits) Text(Install.unsupported(c.optString("gameVersion"), versions) ?: Modpacks.tooOld(own!!, c.optString("gameVersion")).message!!, color = Gold)
             }
             if (fits) Tool(Icon.IMPORT, t("Pobierz: ${c.optString("name")}", "Get: ${c.optString("name")}"), look.light) { fetch(c.getString("id")) }
             Tool(Icon.DELETE, t("Usuń z konta: ${c.optString("name")}", "Delete from the account: ${c.optString("name")}")) { drop = c }
@@ -168,7 +169,7 @@ private fun MainActivity.Codes(s: Social, progress: (String) -> Unit) {
                     message = t("Sprawdź listę plików, w których mogą być hasła, i dotknij jeszcze raz.", "Look at the list of files that may hold passwords, and tap again.")
                 } else {
                     val code = Cloud.share(s, p, limits.optLong("maxBytes"), cacheDir) { f ->
-                        ProfilePack.write(p, Game.loader(this@Codes, p.version), worlds, f.outputStream(), options, servers, found.keys - allowed, ProfilePack::modrinth)
+                        ProfilePack.write(p, Loaders.version(this@Codes, p), worlds, f.outputStream(), options, servers, found.keys - allowed, ProfilePack::modrinth)
                     }
                     runOnUiThread { copy(code) }
                     message = t("Kod profilu „${p.name}”: ${Cloud.shown(code)}. Jest już skopiowany.", "The code of “${p.name}”: ${Cloud.shown(code)}. It is copied already.")

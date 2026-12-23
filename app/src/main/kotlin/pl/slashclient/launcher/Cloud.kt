@@ -47,7 +47,7 @@ object Cloud {
     /** ABCD-EFGH is easier to read out. */
     fun shown(code: String) = "${code.take(4)}-${code.drop(4)}"
 
-    private fun about(p: Profile) = "?name=${enc(p.name)}&game=${enc(p.version)}&loader=${if (p.plain) "vanilla" else "fabric"}"
+    private fun about(p: Profile) = "?name=${enc(p.name)}&game=${enc(p.version)}&loader=${if (p.plain) "vanilla" else p.loader.word}"
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
     /** Packs a profile, checks it against the server's limit and hands it over; the file is gone afterwards. */

@@ -93,11 +93,16 @@ private val halves = listOf(
 
 @Composable
 internal fun MainActivity.RankBadge(r: Rank) {
-    val named = Modifier.semantics { contentDescription = r.name }
-    if (r.icon != null) return Shot(social?.server + r.icon, named.size(16.dp), r.name)
-    Canvas(named.size(13.dp, 15.dp)) {
+    if (r.icon != null) return Shot(social?.server + r.icon, Modifier.semantics { contentDescription = r.name }.size(16.dp), r.name)
+    SlashMark(r.name, r.color)
+}
+
+/** The Slash logo players have next to their nicks. */
+@Composable
+internal fun SlashMark(name: String, color: Color) {
+    Canvas(Modifier.semantics { contentDescription = name }.size(13.dp, 15.dp)) {
         withTransform({ scale(size.height / 472, size.height / 472, Offset.Zero); translate(-308f, -276f) }) {
-            for ((by, half) in halves) withTransform({ translate(by, -by) }) { clipPath(half) { drawPath(badge, r.color) } }
+            for ((by, half) in halves) withTransform({ translate(by, -by) }) { clipPath(half) { drawPath(badge, color) } }
         }
     }
 }

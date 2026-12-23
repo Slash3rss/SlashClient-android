@@ -21,11 +21,18 @@ enum class Kind(val type: String, val loader: String, val folder: String, val en
     /** They live in one world, so for them the functions below take the profile as `within` gives it. */
     DATAPACKS("datapack", "datapack", "datapacks", ".zip"),
     /** Not files in a profile: each one makes a profile (Modpacks). */
-    MODPACKS("modpack", "fabric", "", ".mrpack"),
+    MODPACKS("modpack", "fabric", "", ".mrpack");
+
+    /** For which loaders to look on Modrinth, for this profile. */
+    fun loaders(p: Profile) = if (this == MODS) p.loader.mods else if (this == MODPACKS) Loader.entries.flatMap { it.mods }.distinct() else listOf(loader)
 }
 
 /** A mod or a pack in a profile. */
-class Mod(val file: File, val id: String, val name: String, val version: String, val on: Boolean) {
+class Mod(
+    val file: File, val id: String, val name: String, val version: String, val on: Boolean,
+    /** Whose mod it says it is; empty when that is not known. */ val loaders: Set<Loader> = emptySet(),
+    /** The mods without which it does not start. */ val needs: Set<String> = emptySet(),
+) {
     /** The file's name whether it is on or off. */
     val key get() = file.name.removeSuffix(Mods.OFF)
 }
@@ -35,7 +42,7 @@ class Found(val project: String, val title: String, val text: String, val author
 /** A newer version of something in the profile; `file` is its Mod.key, `version` what Modrinth says about the new one. */
 class Update(val file: String, val project: String, val version: JSONObject)
 
-/** Fabric mods and resource packs of one profile. Fabric API and our own mod come with the app and are not in the list. */
+/** Mods and resource packs of one profile. Fabric API and our own mod come with the app and are not in the list. */
 object Mods {
     private const val API = "https://api.modrinth.com/v2"
     const val FABRIC_API = "P7dR8mSH"
@@ -65,16 +72,46 @@ object Mods {
                 Mod(f, f.name, plain, about.replace(Regex("§.|\\s+"), " ").trim(), !f.name.endsWith(OFF))
             }
         } else {
-            inside(f, "fabric.mod.json")?.let { text ->
-                val j = JSONObject(text)
-                Mod(f, j.getString("id"), j.optString("name").ifEmpty { j.getString("id") }, j.optString("version"), !f.name.endsWith(OFF))
-            }
+            mod(f, plain)
         }
     } catch (e: ZipException) {
         null
     } catch (e: JSONException) {
         null
     }
+
+    /** A mod can be for a few loaders at once, and says so in a file for each. */
+    private fun mod(f: File, plain: String): Mod? {
+        val on = !f.name.endsWith(OFF)
+        val all = mutableListOf<Mod>()
+        inside(f, "fabric.mod.json")?.let(::JSONObject)?.let { j ->
+            all += Mod(f, j.getString("id"), j.optString("name").ifEmpty { j.getString("id") }, j.optString("version"), on, setOf(Loader.FABRIC), j.optJSONObject("depends")?.keys()?.asSequence().orEmpty().toSet())
+        }
+        inside(f, "quilt.mod.json")?.let { JSONObject(it).getJSONObject("quilt_loader") }?.let { j ->
+            val needs = j.optJSONArray("depends")?.let { a -> (0 until a.length()).mapNotNull { i -> a.get(i).let { d -> d as? String ?: (d as? JSONObject)?.takeIf { !it.optBoolean("optional") }?.optString("id") } } }.orEmpty()
+            all += Mod(f, j.getString("id"), j.optJSONObject("metadata")?.optString("name").orEmpty().ifEmpty { j.getString("id") }, j.optString("version"), on, setOf(Loader.QUILT), needs.toSet())
+        }
+        for ((name, loader) in listOf("META-INF/neoforge.mods.toml" to Loader.NEOFORGE, "META-INF/mods.toml" to Loader.FORGE)) inside(f, name)?.let { all += toml(f, it, loader, on, plain) ?: return@let }
+        // libraries for these two only say what they are in the jar's manifest
+        if (all.isEmpty() && inside(f, "META-INF/MANIFEST.MF")?.contains("FMLModType") == true) return Mod(f, plain.substringBefore("-1").lowercase(), plain, "", on, setOf(Loader.FORGE, Loader.NEOFORGE))
+        return all.firstOrNull()?.let { Mod(f, it.id, it.name, it.version, on, all.flatMap { m -> m.loaders }.toSet(), it.needs) }
+    }
+
+    /** What is needed out of a mods.toml, which is all written in short lines: name = "value". */
+    fun toml(f: File, text: String, loader: Loader, on: Boolean, plain: String): Mod? {
+        val lines = text.lines().map { it.trim() }.filter { !it.startsWith("#") }.joinToString("\n")
+        fun value(part: String, name: String) = Regex("(?m)^$name\\s*=\\s*(?:\"([^\"\n]*)\"|'([^'\n]*)'|(\\w+))").find(part)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val parts = lines.split(Regex("(?m)^(?=\\[\\[)"))
+        val about = parts.firstOrNull { it.startsWith("[[mods]]") } ?: return null
+        val id = value(about, "modId").ifEmpty { return null }
+        val needs = parts.filter { it.startsWith("[[dependencies") && value(it, "mandatory") != "false" && value(it, "type").lowercase().let { t -> t.isEmpty() || t == "required" } }.map { value(it, "modId") }
+        val version = value(about, "version").takeIf { "\${" !in it }.orEmpty()
+        return Mod(f, id, value(about, "displayName").ifEmpty { plain }, version, on, setOf(loader), needs.toSet())
+    }
+
+    /** Whether the profile's loader runs it. NeoForge took Forge's description of mods until 1.20.5. */
+    fun fits(m: Mod, p: Profile) = m.loaders.isEmpty() || p.loader in m.loaders || p.loader == Loader.QUILT && Loader.FABRIC in m.loaders ||
+        p.loader == Loader.NEOFORGE && Loader.FORGE in m.loaders && Install.versionOrder.compare(p.version, "1.20.5") < 0
 
     /** One file of a zip or of a folder, which a resource pack can also be. */
     private fun inside(f: File, name: String): String? =
@@ -85,15 +122,7 @@ object Mods {
         if (f.isDirectory) File(f, folder).isDirectory else ZipFile(f).use { zip -> zip.entries().asSequence().any { it.name.startsWith(folder) } }
 
     /** Those of `mods` that do not start without the mods called `gone`. */
-    fun stranded(mods: List<Mod>, gone: Set<String>) = mods.filter { m ->
-        try {
-            inside(m.file, "fabric.mod.json")?.let { JSONObject(it).optJSONObject("depends") }?.keys()?.asSequence().orEmpty().any { it in gone }
-        } catch (e: IOException) {
-            false
-        } catch (e: JSONException) {
-            false
-        }
-    }
+    fun stranded(mods: List<Mod>, gone: Set<String>) = mods.filter { m -> m.needs.any { it in gone } }
 
     fun turn(m: Mod, on: Boolean) = m.file.replace(File(m.file.parentFile, m.key + if (on) "" else OFF))
 
@@ -119,6 +148,7 @@ object Mods {
             open().use { i -> part.outputStream().use { i.copyTo(it) } }
             val m = describe(part, kind) ?: throw notOne(kind)
             if (kind == Kind.MODS && m.id in oursIds) throw Problem(t("${m.name} jest już częścią launchera.", "${m.name} is already part of the launcher."))
+            if (kind == Kind.MODS && !fits(m, profile)) throw Problem(t("${m.name} to mod dla: ${m.loaders.joinToString { it.title }}. Ten profil ma ${profile.loader.title}.", "${m.name} is a mod for ${m.loaders.joinToString { it.title }}. This profile has ${profile.loader.title}."))
             put(profile, kind, part, m, name)
         } finally {
             part.delete()
@@ -129,12 +159,12 @@ object Mods {
         Kind.PACKS -> t("To nie jest paczka zasobów do Minecrafta Java.", "This is not a resource pack for Minecraft Java.")
         Kind.SHADERS -> t("To nie jest paczka shaderów.", "This is not a shader pack.")
         Kind.DATAPACKS -> t("To nie jest datapack.", "This is not a datapack.")
-        else -> t("To nie jest mod do Fabrica.", "This is not a Fabric mod.")
+        else -> t("To nie jest mod do Minecrafta.", "This is not a Minecraft mod.")
     })
 
-    fun search(query: String, kind: Kind, versions: List<String>, offset: Int = 0): List<Found> {
+    fun search(query: String, kind: Kind, versions: List<String>, offset: Int = 0, loaders: List<String> = listOf(kind.loader)): List<Found> {
         val facets = JSONArray().put(JSONArray().put("project_type:${kind.type}")).put(JSONArray(versions.map { "versions:$it" }))
-        if (kind != Kind.PACKS && kind != Kind.SHADERS) facets.put(JSONArray().put("categories:${kind.loader}"))
+        if (kind != Kind.PACKS && kind != Kind.SHADERS) facets.put(JSONArray(loaders.map { "categories:$it" }))
         val hits = JSONObject(ask("/search?query=${enc(query)}&facets=${enc(facets.toString())}&limit=20&offset=$offset&index=${if (query.isBlank()) "downloads" else "relevance"}")).getJSONArray("hits")
         return hits.objects().filter { it.getString("project_id") != FABRIC_API }
             .map { Found(it.getString("project_id"), it.getString("title"), it.optString("description"), it.optString("author"), it.optString("icon_url"), it.optLong("downloads")) }
@@ -173,8 +203,8 @@ object Mods {
     }
 
     /** Versions of a project for these versions of the game, the newest first. */
-    fun versions(project: String, kind: Kind, games: List<String>): List<JSONObject> =
-        JSONArray(ask("/project/$project/version?game_versions=${enc(JSONArray(games).toString())}&loaders=${enc(JSONArray(listOf(kind.loader)).toString())}")).objects()
+    fun versions(project: String, kind: Kind, games: List<String>, loaders: List<String> = listOf(kind.loader)): List<JSONObject> =
+        JSONArray(ask("/project/$project/version?game_versions=${enc(JSONArray(games).toString())}&loaders=${enc(JSONArray(loaders).toString())}")).objects()
 
     /** Those for a version of the game typed whole, or with the typed words in their numbers. */
     fun search(versions: List<JSONObject>, text: String): List<JSONObject> {
@@ -212,8 +242,8 @@ object Mods {
             while (queue.isNotEmpty()) {
                 val id = queue.removeFirst()
                 if (!done.add(id)) continue
-                val v = (if (id == project) update?.version else null) ?: versions(id, kind, listOf(profile.version)).firstOrNull()
-                    ?: throw Problem(t("Potrzebny plik nie ma wersji dla Minecrafta ${profile.version}.", "A file this needs has no version for Minecraft ${profile.version}."))
+                val v = (if (id == project) update?.version else null) ?: versions(id, kind, listOf(profile.version), kind.loaders(profile)).firstOrNull()
+                    ?: throw Problem(t("Potrzebny plik nie ma wersji dla: ${profile.about}.", "A file this needs has no version for ${profile.about}."))
                 val part = File(work, "${ready.size}${kind.end}")
                 ready.add(Triple(id, part, download(v, part, kind.end)))
                 if (kind == Kind.MODS) v.getJSONArray("dependencies").objects().filter { it.optString("dependency_type") == "required" && !it.isNull("project_id") }.forEach { queue.add(it.getString("project_id")) }
@@ -255,7 +285,7 @@ object Mods {
         for ((i, step) in steps.withIndex()) {
             val these = files.keys.filter { h -> now.optJSONObject(h)?.optString("version_type", "release") == step }
             if (these.isEmpty()) continue
-            val new = JSONObject(ask("/version_files/update", question(these).put("loaders", JSONArray(listOf(kind.loader))).put("game_versions", JSONArray(listOf(profile.version))).put("version_types", JSONArray(steps.take(i + 1)))))
+            val new = JSONObject(ask("/version_files/update", question(these).put("loaders", JSONArray(kind.loaders(profile))).put("game_versions", JSONArray(listOf(profile.version))).put("version_types", JSONArray(steps.take(i + 1)))))
             for (h in these) new.optJSONObject(h)?.let { if (it.getString("id") != now.getJSONObject(h).getString("id")) out.add(Update(files.getValue(h).key, it.getString("project_id"), it)) }
         }
         return out
@@ -263,6 +293,8 @@ object Mods {
 
     /** What each mod has for another version of the game: like updates(), but what fits it already stays. */
     fun move(profile: Profile, to: String): Move {
+        val there = profile.copy(version = to)
+        if (!there.plain && Loaders.newest(there.loader, to) == null) throw Loaders.none(there.loader, to)
         val mods = list(profile).filter { it.file.isFile }
         if (mods.isEmpty() || Mojang.modless(to)) return Move(to, emptyList(), mods.size, emptyList(), emptyList())
         val files = mods.associateBy { sha1(it.file) }
@@ -275,7 +307,7 @@ object Mods {
         for (types in listOf(listOf("release"), listOf("release", "beta", "alpha"))) {
             val left = others - ready.keys
             if (left.isEmpty()) break
-            val new = JSONObject(ask("/version_files/update", question(left).put("loaders", JSONArray(listOf(Kind.MODS.loader))).put("game_versions", JSONArray(listOf(to))).put("version_types", JSONArray(types))))
+            val new = JSONObject(ask("/version_files/update", question(left).put("loaders", JSONArray(Kind.MODS.loaders(profile))).put("game_versions", JSONArray(listOf(to))).put("version_types", JSONArray(types))))
             for (h in left) new.optJSONObject(h)?.let { ready[h] = it }
         }
         return Move(
@@ -284,16 +316,20 @@ object Mods {
         )
     }
 
-    /** The mods that make the game faster, as on a PC: Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast; and Mod Menu. */
-    private val faster = listOf("AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM")
+    /** The mods that make the game faster, as on a PC. Fabric: Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast; and Mod Menu. */
+    private val faster = listOf("AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM").map(::listOf)
 
-    fun missingFaster(profile: Profile) = projects(profile).let { here -> faster.filter { it !in here } }
+    /** The other two: Sodium (or Embeddium, Rubidium), FerriteCore, ModernFix, Entity Culling, ImmediatelyFast. The first of a few that has a version wins. */
+    private fun faster(p: Profile) = if (!p.loader.installer) faster else
+        listOf(if (p.loader == Loader.FORGE) listOf("sk9rgfiA", "4ZqxOvjD") else listOf("AANobbMI", "sk9rgfiA"), listOf("uXXizFIs"), listOf("nmDcB62a"), listOf("NNAgCjsB"), listOf("5ZwdcRci"))
+
+    fun missingFaster(profile: Profile) = projects(profile).let { here -> faster(profile).filter { some -> some.none { it in here } } }
 
     /** One without a version for this game is left out. */
     fun installFaster(cache: File, profile: Profile, progress: (Int, Int) -> Unit = { _, _ -> }) = missingFaster(profile).let { all ->
-        all.forEachIndexed { i, id ->
+        all.forEachIndexed { i, some ->
             progress(i, all.size)
-            if (versions(id, Kind.MODS, listOf(profile.version)).isNotEmpty()) install(cache, profile, Kind.MODS, id)
+            some.firstOrNull { versions(it, Kind.MODS, listOf(profile.version), Kind.MODS.loaders(profile)).isNotEmpty() }?.let { install(cache, profile, Kind.MODS, it) }
         }
     }
 

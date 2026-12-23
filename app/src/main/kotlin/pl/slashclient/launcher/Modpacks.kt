@@ -25,11 +25,9 @@ object Modpacks {
             val (index, unpacked) = read(pack)
             val needs = index.getJSONObject("dependencies")
             val version = needs.getString("minecraft")
-            if (!needs.has("fabric-loader")) {
-                val other = listOf("neoforge" to "NeoForge", "forge" to "Forge", "quilt-loader" to "Quilt").firstOrNull { needs.has(it.first) }?.second
-                throw Problem(if (other != null) t("Ta paczka jest dla $other. Na telefonie działają tylko paczki dla Fabrica.", "This pack is for $other. Only Fabric packs work on a phone.") else t("Ta paczka nie jest dla Fabrica.", "This pack is not for Fabric."))
-            }
             Install.unsupported(version, versions)?.let { throw Problem(it) }
+            val loader = Loader.of(needs)
+            if (loader != null && !loader.may(version)) throw tooOld(loader, version)
 
             val known = mutableMapOf<String, String>()
             val todo = mutableListOf<Pair<GameFile, File>>()
@@ -57,17 +55,20 @@ object Modpacks {
             jars.filter { (f, id) -> Mods.ours(f.name) || id in Mods.oursIds }.keys.forEach { it.delete() }
 
             val name = index.optString("name").trim().take(40).ifEmpty { "Minecraft $version" }
-            Profiles.save(Profile(stage, version, name, false))
+            val made = Profiles.save(Profile(stage, version, name, false, kind = loader?.kind ?: Profile.PLAIN))
             val ids = jars.mapKeys { it.key.relativeTo(stage).invariantSeparatorsPath }
-            Mods.remember(Profile(stage, version, name, false), known.mapNotNull { (p, path) -> (if (path.startsWith("mods/")) ids[path] else File(path).name)?.let { p to it } }.toMap())
+            Mods.remember(made, known.mapNotNull { (p, path) -> (if (path.startsWith("mods/")) ids[path] else File(path).name)?.let { p to it } }.toMap())
             val dir = Profiles.next(files)
             dir.parentFile!!.mkdirs()
             if (!stage.renameTo(dir)) throw IOException("profile not moved")
-            return Profile(dir, version, name, false)
+            return made.copy(dir = dir)
         } finally {
             stage.deleteRecursively()
         }
     }
+
+    fun tooOld(loader: Loader, version: String) =
+        Problem(t("${loader.title} dla Minecrafta $version nie działa na telefonie, bo potrzebuje starszej Javy.", "${loader.title} for Minecraft $version does not work on a phone, because it needs an older Java."))
 
     /** The pack's list of files and how much its own files take unpacked. */
     private fun read(pack: File): Pair<JSONObject, Long> = try {

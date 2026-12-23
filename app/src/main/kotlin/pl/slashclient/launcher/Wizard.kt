@@ -53,8 +53,27 @@ import kotlinx.coroutines.withContext
 private fun kinds() = listOf(
     Triple("", t("Fabric + mod SlashClient (polecane)", "Fabric + the SlashClient mod (recommended)"), t("Mody, HUD, kosmetyki i znajomi w grze", "Mods, HUD, cosmetics and friends in the game")),
     Triple(Profile.NO_HUD, t("Fabric bez moda SlashClient", "Fabric without the SlashClient mod"), t("Tylko mody, które dodasz", "Only the mods you add")),
+    Triple(Loader.NEOFORGE.kind, "NeoForge", t("Mody dla NeoForge, bez moda SlashClient", "Mods for NeoForge, without the SlashClient mod")),
+    Triple(Loader.FORGE.kind, "Forge", t("Mody dla Forge, bez moda SlashClient", "Mods for Forge, without the SlashClient mod")),
+    Triple(Loader.QUILT.kind, "Quilt", t("Mody dla Quilta i Fabrica, razem z modem SlashClient", "Mods for Quilt and Fabric, with the SlashClient mod")),
     Triple(Profile.PLAIN, t("Czysta gra (vanilla)", "The plain game (vanilla)"), t("Minecraft bez żadnych dodatków", "Minecraft with nothing added")),
 )
+
+/** Those that can be there for a version. */
+private fun kinds(version: String) = kinds().filter { Loader.of(it.first).may(version) }
+
+/** Tells when the chosen loader has nothing for this version yet. */
+@Composable
+private fun LoaderNote(kind: String, version: String) {
+    val loader = Loader.of(kind)
+    if (loader == Loader.FABRIC) return
+    val note by produceState("", kind, version) {
+        value = ""
+        value = withContext(Dispatchers.IO) { try { if (Loaders.newest(loader, version) == null) Loaders.none(loader, version).message!! else "" } catch (e: java.io.IOException) { "" } }
+    }
+    if (note.isNotEmpty()) Text(note, color = Bad, fontSize = 13.sp)
+    else if (loader.installer) Text(t("Pierwsze uruchomienie trwa kilka minut dłużej, bo ${loader.title} przygotowuje swoją grę.", "The first start takes a few minutes longer, because ${loader.title} prepares its own game."), color = Muted, fontSize = 13.sp)
+}
 
 private fun modes() = listOf(
     Triple("", t("Wyłączony", "Off"), t("Gra z Twoimi ustawieniami grafiki.", "The game with your own graphics settings.")),
@@ -106,10 +125,11 @@ internal fun MainActivity.draft() = Draft(
 
 @Composable
 private fun MainActivity.GameStep(d: Draft, versions: List<String>) {
-    Versions(versions, d.version) { d.version = it }
+    Versions(versions, d.version) { v -> d.version = v; if (kinds(v).none { it.first == d.kind }) d.kind = "" }
     if (!Mojang.modless(d.version)) {
         Label(t("Rodzaj gry", "Kind of game"))
-        Tiles(kinds(), d.kind) { d.kind = it }
+        Tiles(kinds(d.version), d.kind) { d.kind = it }
+        LoaderNote(d.kind, d.version)
     }
 }
 
@@ -117,7 +137,7 @@ private fun MainActivity.GameStep(d: Draft, versions: List<String>) {
 private fun MainActivity.RunStep(d: Draft) {
     if (!d.plain) {
         Toggle(t("Mody poprawiające wydajność", "Mods that make the game faster"), d.faster) { d.faster = it }
-        Text(t("Sodium, Lithium i podobne. Pobiorą się z Modrinth.", "Sodium, Lithium and the like, downloaded from Modrinth."), color = Muted, fontSize = 13.sp)
+        Text(t("Sodium, FerriteCore i podobne. Pobiorą się z Modrinth.", "Sodium, FerriteCore and the like, downloaded from Modrinth."), color = Muted, fontSize = 13.sp)
     }
     Label(t("Tryb dla słabszych telefonów", "Mode for slower phones"))
     Tiles(modes(), d.weak) { d.weak = it }
@@ -272,7 +292,15 @@ internal fun MainActivity.MoreOptions(p: Profile, versions: List<String>, change
     val asChosen = t("Wybrane w launcherze", "The one chosen in the launcher")
     Pick(t("Konto w tym profilu", "Account in this profile"), own?.label ?: asChosen, Modifier.fillMaxWidth(), listOf(asChosen to { change(p.copy(account = "")) }) + accounts.map { a -> a.label to { change(p.copy(account = a.uuid)) } })
     if (!Mojang.modless(p.version)) kinds().let { all ->
-        Pick(t("Rodzaj gry", "Kind of game"), all.first { it.first == p.kind }.second, Modifier.fillMaxWidth(), all.map { (kind, title) -> title to { change(p.copy(kind = kind)) } })
+        Pick(t("Rodzaj gry", "Kind of game"), all.first { it.first == p.kind }.second, Modifier.fillMaxWidth(), kinds(p.version).map { (kind, title) -> title to {
+            var now: Profile? = null
+            work(null, after = { now?.let(change); round++ }) {
+                val (to, off) = Profiles.toKind(p, kind)
+                now = to
+                if (off.isNotEmpty()) message = t("Te mody są dla innego loadera, więc je wyłączyłem: ", "These mods are for another loader, so they are switched off: ") + off.joinToString() + "."
+            }
+        } })
+        LoaderNote(p.kind, p.version)
     }
     modes().let { all ->
         Pick(t("Tryb dla słabszych telefonów", "Mode for slower phones"), all.first { it.first == p.weak }.second, Modifier.fillMaxWidth(), all.map { (mode, title) -> title to { change(p.copy(weak = mode)) } })
@@ -285,7 +313,7 @@ internal fun MainActivity.MoreOptions(p: Profile, versions: List<String>, change
     Text(t("Wspólne dla wszystkich profili, w których to włączysz.", "Common to all profiles where you switch it on."), color = Muted, fontSize = 13.sp)
     if (!p.plain) {
         val left by produceState(0, round, p) { value = withContext(Dispatchers.IO) { Mods.missingFaster(p).size } }
-        if (left > 0) Item(Icon.FPS, t("Dodaj mody wydajności", "Add mods that make it faster"), t("Sodium, Lithium i podobne, jeśli są dla tej wersji", "Sodium, Lithium and the like, if they are out for this version")) {
+        if (left > 0) Item(Icon.FPS, t("Dodaj mody wydajności", "Add mods that make it faster"), t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
             work(t("Mody wydajności dodane.", "The mods were added."), after = { round++ }) { Mods.installFaster(cacheDir, p) }
         }
     }

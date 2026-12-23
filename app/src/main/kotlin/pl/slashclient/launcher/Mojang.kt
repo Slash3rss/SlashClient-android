@@ -60,6 +60,9 @@ object Mojang {
         }
     }
 
+    /** The next prepare() makes the files anew. */
+    fun forget(files: File, profile: Profile) = File(dir(files, profile.game), "app").delete()
+
     /** Everything since the oldest version that works here; Mojang lists the newest first. */
     fun read(text: String): List<Version> {
         val out = mutableListOf<Version>()
@@ -83,24 +86,27 @@ object Mojang {
 
     fun snapshot(version: String) = !finished.matches(version)
 
-    private fun dir(files: File, version: String) = File(files, "mojang/$version")
+    internal fun dir(files: File, version: String) = File(files, "mojang/$version")
     fun has(files: File, version: String) = File(dir(files, version), "launch.json").exists()
     fun open(files: File, version: String, name: String): InputStream = File(dir(files, version), name).inputStream()
 
-    /** Makes a version's two files, again after each update of the app, whose Fabric can be a newer one. */
+    /** Makes the two files of a profile's game, again after each update of the app, whose Fabric can be a newer one. */
     @Synchronized
-    fun prepare(context: Context, version: String, app: String) {
+    fun prepare(context: Context, profile: Profile, app: String) {
         val files = context.filesDir
-        if (version in Install.own(context)) return
-        val stamp = File(dir(files, version), "app")
-        if (has(files, version) && stamp.exists() && stamp.readText() == app) return
+        val version = profile.version
+        val game = profile.game
+        val loader = if (game == version) Loader.FABRIC else profile.loader
+        if (game in Install.own(context)) return
+        val stamp = File(dir(files, game), "app")
+        if (has(files, game) && stamp.exists() && stamp.readText() == app) return
         try {
             refresh(files)
             val v = list(files).firstOrNull { it.id == version } ?: throw IOException("Mojang does not list $version")
             val text = WebText.bytes(v.url, 4 shl 20)
             if (Install.hex(MessageDigest.getInstance("SHA-1").digest(text)) != v.sha1) throw IOException("bad hash: ${v.url}")
             val own = Install.own(context)
-            val fabric = if (modless(version)) null else try {
+            val fabric = if (modless(version) || loader.installer) null else if (loader == Loader.QUILT) Loaders.quilt(version) else try {
                 JSONObject(String(WebText.bytes("$FABRIC/${version.replace(" ", "%20")}/${Game.loader(context, own.first())}/profile/json", 4 shl 20)))
             } catch (e: IOException) {
                 if (e !is NotThere && e.message?.startsWith("HTTP 4") != true) throw e // no connection, or their trouble
@@ -109,19 +115,19 @@ object Mojang {
             val api = if (fabric == null) null else Mods.versions(Mods.FABRIC_API, Kind.MODS, listOf(version)).firstOrNull()?.getJSONArray("files")?.objects()?.let { all -> all.firstOrNull { it.optBoolean("primary") } ?: all.firstOrNull() }
                 ?.let { GameFile("${it.getJSONObject("hashes").getString("sha1")} ${it.getLong("size")} mods/${it.getString("filename")} ${it.getString("url")}") }
             val known = own.flatMap { Install.listed(context, it) }.associateBy { it.path }
-            val (list, launch) = describe(version, JSONObject(String(text)), fabric, api, known)
-            val to = dir(files, version).apply { mkdirs() }
+            val to = dir(files, game).apply { mkdirs() }
+            val (list, launch) = describe(version, JSONObject(String(text)), fabric, api, known).let { if (loader.installer) Loaders.join(to, "${Install.shared(files)}/libraries", it, known.values) else it }
             fun put(name: String, what: String) = File(to, "$name.part").let { it.writeText(what); it.replace(File(to, name)) }
             put("files.txt", list.joinToString("\n") { "${it.sha1} ${it.size} ${it.path} ${it.url}" })
             put("launch.json", launch.toString())
             // when Fabric comes to a new version, the next download brings it
-            if (fabric != null || modless(version)) put("app", app)
+            if (fabric != null || modless(version) || loader.installer) put("app", app)
         } catch (e: Problem) {
             throw e
         } catch (e: IOException) {
-            if (!has(files, version)) throw e // else what worked yesterday works without the internet
+            if (!has(files, game)) throw e // else what worked yesterday works without the internet
         } catch (e: JSONException) {
-            if (!has(files, version)) throw IOException(e)
+            if (!has(files, game)) throw IOException(e)
         }
     }
 

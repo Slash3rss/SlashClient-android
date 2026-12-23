@@ -49,7 +49,7 @@ class ContentTest {
     fun modpackThatDoesNotFitLeavesNothing() {
         fun index(needs: String, path: String = "mods/a.jar") = """{"name":"x","files":[{"path":"$path","hashes":{"sha1":"0"},"fileSize":1,"downloads":["https://x/a"]}],"dependencies":{$needs}}"""
         val fabric = """"minecraft":"26.3","fabric-loader":"1""""
-        assertTrue("Forge" in assertThrows(Problem::class.java) { Modpacks.install(files, pack(index(""""minecraft":"26.3","forge":"1"""")), games) }.message!!)
+        assertTrue("Forge" in assertThrows(Problem::class.java) { Modpacks.install(files, pack(index(""""minecraft":"1.16.5","forge":"1"""")), games + "1.16.5") }.message!!)
         assertTrue("1.21.4" in assertThrows(Problem::class.java) { Modpacks.install(files, pack(index(""""minecraft":"1.21.4","fabric-loader":"1"""")), games) }.message!!)
         assertThrows(IOException::class.java) { Modpacks.install(files, pack(index(fabric, "../../evil")), games) }
         assertThrows(IOException::class.java) { Modpacks.install(files, pack("""{"files":[],"dependencies":{$fabric}}""", "overrides/../../evil" to ByteArray(1)), games) }

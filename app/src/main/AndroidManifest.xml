@@ -46,6 +46,8 @@
         <service android:name=".InstallService" android:exported="false" android:foregroundServiceType="dataSync" />
         <!-- the game's process holds on to it: friends and chat for the mod come from the launcher's own process -->
         <service android:name=".BridgeService" android:exported="false" />
+        <!-- the installers of Forge and NeoForge, which are Java programs -->
+        <service android:name=".JavaService" android:exported="false" android:process=":java" />
         <service android:name=".GameService" android:exported="false" android:process=":game" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps the running game connected to its server while the player is in another app" />
         </service>

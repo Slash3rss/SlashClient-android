@@ -205,7 +205,8 @@ object Game {
         val dir = profile.dir
         val shared = Install.shared(context)
         val libs = context.applicationInfo.nativeLibraryDir
-        val launch = Install.launch(context, version)
+        val launch = Install.launch(context, profile.game)
+        if (!profile.plain) Loaders.calm(profile)
         val jars = launch.getJSONArray("classpath")
         // what an older version needs besides, from the table in tools/assets.mjs
         fun own(what: String) = launch.getJSONArray(what).let { a -> Array(a.length()) { a.getString(it) } }

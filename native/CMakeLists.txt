@@ -112,3 +112,12 @@ add_library(slashdriver SHARED driver.cpp)
 target_link_libraries(slashdriver dl log)
 target_include_directories(slashgame PRIVATE jdk)
 target_link_libraries(slashgame log dl)
+
+# The plain zlib, for the installers of Forge: they compare the files they pack with those made on a PC, and the phone's own
+# zlib packs to other bytes. JavaService loads it first, and by its inner name Java then takes it for the phone's.
+foreach(name adler32 compress crc32 deflate inffast inflate inftrees trees uncompr zutil)
+  list(APPEND ZLIB ${TP}/zlib/${name}.c)
+endforeach()
+add_library(slashz SHARED ${ZLIB})
+set_target_properties(slashz PROPERTIES NO_SONAME ON)
+target_link_options(slashz PRIVATE -Wl,-soname,libz.so)

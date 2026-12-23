@@ -86,6 +86,13 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     _exit(bad);
 }
 
+// The same for another Java program (JavaService in Kotlin).
+extern "C" JNIEXPORT void JNICALL Java_pl_slashclient_launcher_JavaService_java(JNIEnv* env, jobject, jobjectArray args) {
+    std::vector<char*> argv;
+    for (jsize i = 0; i < env->GetArrayLength(args); i++) argv.push_back((char*)env->GetStringUTFChars((jstring)env->GetObjectArrayElement(args, i), nullptr));
+    _exit(SDL_main((int)argv.size(), argv.data()));
+}
+
 // What the game's Vulkan renderer asks for and this phone does not have.
 extern "C" JNIEXPORT jstring JNICALL Java_pl_slashclient_launcher_Game_missingVulkan(JNIEnv* env, jclass) {
     std::string missing;

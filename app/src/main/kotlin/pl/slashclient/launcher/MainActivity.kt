@@ -358,6 +358,7 @@ class MainActivity : ComponentActivity() {
             val metered = net.getNetworkCapabilities(net.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
             val notes = listOfNotNull(
                 if (left > 0) t("Do pobrania: ${left shr 20} MB.", "To download: ${left shr 20} MB.") else null,
+                if (!Loaders.built(filesDir, profile)) t("Potem instalator ${profile.loader.title} pobierze resztę i przygotuje grę. Zajmie to kilka minut.", "Then the installer of ${profile.loader.title} downloads the rest and prepares the game. It takes a few minutes.") else null,
                 if (left > 0 && metered) t("Nie masz teraz Wi-Fi, to zużyje pakiet danych.", "You are not on Wi-Fi, this will use mobile data.") else null,
                 if (lacks.isNotEmpty()) t("Ten telefon prawdopodobnie nie uruchomi Minecrafta $version (brakuje: $lacks).", "This phone probably cannot run Minecraft $version (missing: $lacks).") else null,
             )
@@ -630,11 +631,11 @@ class MainActivity : ComponentActivity() {
                     ProfileIcon(profile, Modifier.size(52.dp))
                     Column {
                         Title(profile.name, 28.sp)
-                        if (profile.name != "Minecraft $version") Text("Minecraft $version", color = Muted, fontWeight = FontWeight.Bold)
+                        if (profile.name != profile.about) Text(profile.about, color = Muted, fontWeight = FontWeight.Bold)
                         val s = state
                         val unsupported = remember(version) { Install.unsupported(version, Install.versions(this@MainActivity)) }
                         val status = when {
-                            s is Install.State.Working -> if (s.total == 0L) t("Przygotowanie…", "Preparing…") else t("Pobieranie: ${s.done shr 20} z ${s.total shr 20} MB", "Downloading: ${s.done shr 20} of ${s.total shr 20} MB")
+                            s is Install.State.Working -> if (s.note.isNotEmpty()) s.note else if (s.total == 0L) t("Przygotowanie…", "Preparing…") else t("Pobieranie: ${s.done shr 20} z ${s.total shr 20} MB", "Downloading: ${s.done shr 20} of ${s.total shr 20} MB")
                             s is Install.State.Failed -> s.message
                             starting -> t("Uruchamianie…", "Starting…")
                             !loaded -> ""
@@ -698,7 +699,7 @@ class MainActivity : ComponentActivity() {
         val name = @Composable { s: String, m: Modifier, text: @Composable (Modifier) -> Unit ->
             if (!mod(s)) text(m) else Row(m, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 text(Modifier)
-                Image(painterResource(look.logo), t("z modem SlashClient", "with the SlashClient mod"), Modifier.size(24.dp))
+                SlashMark(t("z modem SlashClient", "with the SlashClient mod"), Color.White)
             }
         }
         var open by remember { mutableStateOf(false) }

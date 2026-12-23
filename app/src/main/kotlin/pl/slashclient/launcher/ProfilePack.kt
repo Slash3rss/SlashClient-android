@@ -64,11 +64,11 @@ object ProfilePack {
             if (p.icon == "custom" && p.picture.exists()) pack(p.picture)
             val parts = JSONArray(content + listOfNotNull("config", "options".takeIf { options }, "servers".takeIf { servers }, "settings", "worlds".takeIf { worlds }))
             // without the memory: what is right for a phone is wrong for a PC and the other way round
-            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else "fabric").put("loaderVersion", "").put("icon", p.icon).put("hud", p.kind.isEmpty()).toString(2).toByteArray())
+            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else p.loader.word).put("loaderVersion", "").put("icon", p.icon).put("hud", p.kind != Profile.NO_HUD && p.kind != Profile.PLAIN).toString(2).toByteArray())
             put(
                 INDEX,
                 JSONObject().put("formatVersion", 1).put("game", "minecraft").put("versionId", "1.0.0").put("name", p.name).put("summary", t("Profil wyeksportowany z SlashClient", "Profile exported from SlashClient"))
-                    .put("files", listed).put("dependencies", JSONObject().put("minecraft", p.version).apply { if (!p.plain) put("fabric-loader", loader) }).toString(2).toByteArray(),
+                    .put("files", listed).put("dependencies", JSONObject().put("minecraft", p.version).apply { if (!p.plain) put(p.loader.pack, loader) }).toString(2).toByteArray(),
             )
         }
     }
@@ -140,10 +140,10 @@ object ProfilePack {
             // a damaged settings file: the profile itself is still fine
             val own = try { json(SETTINGS) } catch (e: JSONException) { null }
             val needs = index.getJSONObject("dependencies")
-            val other = listOf("neoforge" to "NeoForge", "forge" to "Forge", "quilt-loader" to "Quilt").firstOrNull { needs.has(it.first) }?.second
-            if (other != null) throw Problem(t("Ten profil jest dla $other. Na telefonie działają tylko profile z Fabric.", "This profile is for $other. Only Fabric profiles work on a phone."))
             val version = needs.getString("minecraft")
             Install.unsupported(version, versions)?.let { throw Problem(it) }
+            val loader = Loader.of(needs)
+            if (loader != null && !loader.may(version)) throw Modpacks.tooOld(loader, version)
             val links = index.getJSONArray("files").each().filter { it.optJSONObject("env")?.optString("client") != "unsupported" && !ours(it.getString("path")) }
             val inside = zip.entries().asSequence().filter { !it.isDirectory }.toList()
             val packed = inside.map { it.name.replace('\\', '/') }.filter { "overrides/" in it }.map { it.substringAfter("overrides/") }
@@ -155,7 +155,7 @@ object ProfilePack {
                 packed.filter { it.startsWith("saves/") }.map { it.split('/')[1] }.distinct().size,
                 links.sumOf { it.optLong("fileSize") } + inside.sumOf { it.size.coerceAtLeast(0) },
                 if (hand == null) emptyList() else hand.each().map { it.optString("title") },
-                if (own == null) "" else if (own.optString("loader") == "vanilla") Profile.PLAIN else if (!own.optBoolean("hud", true)) Profile.NO_HUD else "",
+                if (loader != null && loader != Loader.FABRIC) loader.kind else if (own == null) "" else if (own.optString("loader") == "vanilla") Profile.PLAIN else if (!own.optBoolean("hud", true)) Profile.NO_HUD else "",
             )
         }
     } catch (e: ZipException) {
