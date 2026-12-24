@@ -78,21 +78,31 @@ object Install {
     /** The version inside the app whose build of our mod also runs in this one; null when there is none. */
     fun hud(context: Context, version: String) = own(context).filter { HUD in context.assets.list("versions/$it")!! }.let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
 
-    /** The builds of our mod for NeoForge or Forge that came with the app: version -> the versions of the game it runs in, the newest first. */
-    fun builds(context: Context, loader: Loader): Map<String, String> {
+    /** A build of our mod for NeoForge or Forge: the versions of the game it runs in, and the oldest loader that starts with it. */
+    class Build(val game: String, val loader: String)
+
+    /** Those that came with the app, the newest first. */
+    fun builds(context: Context, loader: Loader): Map<String, Build> {
         val all = JSONObject(context.assets.open("mod/builds.json").bufferedReader().use { it.readText() }).optJSONObject(loader.word) ?: return emptyMap()
-        return all.keys().asSequence().sortedWith(compareByDescending(versionOrder) { it }).associateWith(all::getString)
+        return all.keys().asSequence().sortedWith(compareByDescending(versionOrder) { it }).associateWith { v -> all.getJSONObject(v).let { Build(it.getString("game"), it.getString("loader")) } }
     }
 
     /** The one of `builds` for this version of the game: its own, else the newest that says it runs there. */
-    fun buildFor(version: String, builds: Map<String, String>) = version.takeIf { it in builds } ?: builds.entries.firstOrNull { Mojang.within(version, it.value) }?.key
+    fun buildFor(version: String, builds: Map<String, Build>) = version.takeIf { it in builds } ?: builds.entries.firstOrNull { Mojang.within(version, it.value.game) }?.key
+
+    /** The oldest loader our mod starts with, when the one of this profile is older; the game then starts without our mod. */
+    fun needsLoader(context: Context, p: Profile): String? {
+        if (!p.loader.installer) return null
+        val has = Loaders.installed(context.filesDir, p) ?: return null
+        return builds(context, p.loader).let { all -> buildFor(p.version, all)?.let { all.getValue(it).loader } }?.takeIf { Loaders.order.compare(has, it) < 0 }
+    }
 
     /** The list of our mod's parts for this version and loader; null when there is no such build. */
     private fun hud(context: Context, version: String, loader: Loader) =
         if (loader.installer) buildFor(version, builds(context, loader))?.let { "mod/${loader.word}-$it.txt" } else hud(context, version)?.let { "versions/$it/$HUD" }
 
     /** Whether the game of this profile has our mod. */
-    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && hud(context, p.version, p.loader) != null
+    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && hud(context, p.version, p.loader) != null && needsLoader(context, p) == null
 
     /** Those of `versions` in which our mod runs. */
     fun modded(context: Context, versions: List<String>) = own(context).map { launch(context, it).optString("mod") }.let { ranges -> versions.filter { v -> ranges.any { Mojang.within(v, it) } } }
@@ -199,7 +209,7 @@ object Install {
         // a version for which our mod was not built starts without it
         val mod = hud(context, profile.version, profile.loader)
             // which it needs, but not on NeoForge and Forge
-            ?.takeIf { profile.loader.installer || files.any { it.path.startsWith("mods/fabric-api-") } }
+            ?.takeIf { if (profile.loader.installer) needsLoader(context, profile) == null else files.any { it.path.startsWith("mods/fabric-api-") } }
         if (mod != null) putHud(context.assets.open("hud.zip"), context.assets.open(mod).bufferedReader().use { it.readLines() }, hud)
         else hud.delete()
         val launch = launch(context, profile.game)

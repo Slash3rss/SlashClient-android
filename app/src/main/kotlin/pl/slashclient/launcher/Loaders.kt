@@ -113,7 +113,7 @@ object Loaders {
     /** The version a profile has, for its copies and packs. */
     fun version(context: Context, p: Profile): String = p.loaderVersion.ifEmpty { null } ?: when {
         p.loader == Loader.FABRIC -> Game.loader(context, p.version)
-        p.loader.installer -> note(Mojang.dir(context.filesDir, p.game))?.getString("version")
+        p.loader.installer -> installed(context.filesDir, p)
         else -> Install.listed(context, p.game).firstNotNullOfOrNull { Regex("/quilt-loader/([^/]+)/").find(it.path)?.groupValues?.get(1) }
     } ?: newest(p.loader, p.version).orEmpty()
 
@@ -124,6 +124,9 @@ object Loaders {
     } catch (e: JSONException) {
         null
     }
+
+    /** The version of NeoForge or Forge this profile starts with; null when the newest one is yet to come. */
+    fun installed(files: File, p: Profile) = p.loaderVersion.ifEmpty { note(Mojang.dir(files, p.game))?.optString("version")?.ifEmpty { null } }
 
     /** Whether the installer already built this profile's game. */
     fun built(files: File, p: Profile) = !p.loader.installer || p.plain || note(Mojang.dir(files, p.game)) != null

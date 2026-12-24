@@ -77,7 +77,7 @@ class VersionsTest {
         assertEquals(listOf("26.2", "26.2.1"), listOf("26.1.2", "26.2", "26.2.1", "26.20", "26.3").filter { Mojang.within(it, "~26.2") })
         assertEquals(listOf("1.20", "1.20.1"), listOf("1.19.4", "1.20", "1.20.1", "1.20.2").filter { Mojang.within(it, ">=1.20 <=1.20.1") })
         // its own build first, then the newest that says it runs there
-        val builds = linkedMapOf("26.1.2" to ">=26.1 <26.2", "1.21.1" to ">=1.21 <=1.21.1", "1.20.1" to "~1.20.1")
+        val builds = linkedMapOf("26.1.2" to ">=26.1 <26.2", "1.21.1" to ">=1.21 <=1.21.1", "1.20.1" to "~1.20.1").mapValues { Install.Build(it.value, "1") }
         assertEquals(listOf("26.1.2", "26.1.2", "1.21.1", "1.20.1", null, null), listOf("26.1.2", "26.1", "1.21", "1.20.1", "1.20.2", "26.2").map { Install.buildFor(it, builds) })
         assertTrue(!Mojang.within("1.21", ""))
     }

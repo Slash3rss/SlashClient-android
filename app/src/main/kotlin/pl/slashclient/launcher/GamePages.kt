@@ -83,7 +83,9 @@ internal fun MainActivity.LoaderVersion(p: Profile, change: (Profile) -> Unit) {
             if (v != p.loaderVersion) work(null, after = { now?.let(change) }) { now = Profiles.toLoader(p, v) }
         } },
     )
-    if (p.loaderVersion.isNotEmpty()) Text(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć. Pliki gry dla tej wersji pobiorą się przy następnym GRAJ.", "With an older version newer mods, the SlashClient mod too, may not start. The game's files for this version are downloaded at the next PLAY."), color = Muted, fontSize = 13.sp)
+    val needs = remember(p) { Install.needsLoader(this, p) }
+    if (needs != null) Text(t("Mod SlashClient wymaga ${p.loader.title} $needs lub nowszej, więc z tą wersją gra ruszy bez niego.", "The SlashClient mod needs ${p.loader.title} $needs or newer, so with this version the game starts without it."), color = Muted, fontSize = 13.sp)
+    else if (p.loaderVersion.isNotEmpty()) Text(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć. Pliki gry dla tej wersji pobiorą się przy następnym GRAJ.", "With an older version newer mods, the SlashClient mod too, may not start. The game's files for this version are downloaded at the next PLAY."), color = Muted, fontSize = 13.sp)
 }
 
 /** More options for Java, for players who were told to use some. */

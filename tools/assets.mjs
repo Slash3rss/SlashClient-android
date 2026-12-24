@@ -87,6 +87,13 @@ function range(text) {
   if (!two) throw new Error(`versions of the game "${text}"`);
   return `>=${two[1]}` + (two[2] ? ` ${two[3] === ']' ? '<=' : '<'}${two[2]}` : '');
 }
+// NeoForge's numbers follow the game: "[21.7.25-beta,21.9)" is 1.21.7 up to 1.21.9, "[26.1.0.19-beta,26.2)" is 26.1 up to 26.2
+function neoGame(text) {
+  const [, from, to] = /^\[([\d.]+)(?:-\w+)?,([\d.]+)\)$/.exec(text) ?? [];
+  if (!from) throw new Error(`versions of NeoForge "${text}"`);
+  const game = (v) => { const [a, b, c = '0'] = v.split('.'); return (+a < 26 ? `1.${a}.${b}` : `${a}.${b}.${c}`).replace(/\.0$/, ''); };
+  return `[${game(from)},${game(to)})`;
+}
 fs.rmSync(`${out}/mod`, { recursive: true, force: true }); fs.mkdirSync(`${out}/mod`);
 const builds = {};
 for (const f of fs.readdirSync(mods)) {
@@ -94,8 +101,9 @@ for (const f of fs.readdirSync(mods)) {
   if (!loader) continue;
   const dir = unpack(`${loader}-${version}`, `${out}/mod/${loader}-${version}.txt`);
   const toml = ['neoforge.mods.toml', 'mods.toml'].map((n) => `${dir}/META-INF/${n}`).find((n) => fs.existsSync(n));
-  const game = fs.readFileSync(toml, 'utf8').split('[[').find((b) => b.startsWith('dependencies.') && /modId\s*=\s*"minecraft"/.test(b));
-  (builds[loader] ??= {})[version] = range(/versionRange\s*=\s*"([^"]+)"/.exec(game)[1]);
+  const asks = (id) => fs.readFileSync(toml, 'utf8').split('[[').filter((b) => b.startsWith('dependencies.')).find((b) => new RegExp(`modId\\s*=\\s*"${id}"`).test(b))?.match(/versionRange\s*=\s*"([^"]+)"/)[1];
+  // the oldest loader it starts with; with an older one the game would stop at an error
+  (builds[loader] ??= {})[version] = { game: range(asks('minecraft') ?? neoGame(asks('neoforge'))), loader: /^\[([^,)]+)/.exec(asks(loader))[1] };
 }
 fs.writeFileSync(`${out}/mod/builds.json`, JSON.stringify(builds));
 console.log('our mod for other loaders:', builds);
