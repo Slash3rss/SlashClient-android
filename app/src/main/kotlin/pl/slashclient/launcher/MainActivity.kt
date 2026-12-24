@@ -258,7 +258,7 @@ class MainActivity : ComponentActivity() {
                 if (!Game.running(this@MainActivity)) withContext(Dispatchers.IO) { Options.giveBack(settings.optionsFile()); Sessions.finish(filesDir) }?.let { if (settings.summary && !crashed) summary = it }
                 when (Game.lastEnd(this@MainActivity)) {
                     Game.End.CRASH -> {
-                        cause = withContext(Dispatchers.IO) { Crash.explain(Game.readLog(this@MainActivity)) }
+                        cause = withContext(Dispatchers.IO) { Crash.explain(Game.readLog(this@MainActivity), profile.loaderVersion.isNotEmpty()) }
                         crashed = true
                         summary = null
                     }

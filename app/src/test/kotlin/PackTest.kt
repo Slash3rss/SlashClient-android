@@ -177,4 +177,11 @@ class PackTest {
         assertEquals(listOf("a", "b"), Mods.dependent(mods, mods.filter { it.id == "lib" }).map { it.id })
         assertEquals(emptyList<String>(), Mods.dependent(mods, mods.filter { it.id == "c" }).map { it.id })
     }
+
+    @Test
+    fun anOlderLoaderIsNotTheModsFault() {
+        val log = "\t - Mod 'Lithium' (lithium) 0.26.6+mc26.3 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.19.4!"
+        assertTrue("Lithium" in Crash.explain(log)!!)
+        assertFalse("Lithium" in Crash.explain(log, pinned = true)!!)
+    }
 }

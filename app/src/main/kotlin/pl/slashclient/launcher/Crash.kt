@@ -2,6 +2,7 @@ package pl.slashclient.launcher
 
 /** Why the game stopped, in words for the player, read from its log. Nothing leaves the phone. */
 object Crash {
+    private val loaders = setOf("fabricloader", "fabric-loader")
     // Fabric Loader's own sentences about mods that do not fit; {name} is as "mod 'Sodium' (sodium)", or only an id for a mod that is not here
     private const val MOD = "mod '([^'\\n]+)' \\([\\w-]+\\) \\S+"
     private const val OTHER = "(?:mod )?(?:'([^'\\n]+)' \\(([\\w-]+)\\)|([\\w-]+))"
@@ -11,7 +12,11 @@ object Crash {
     private val mixin = Regex("Mixin (?:apply|transformation|prepare)[^\\n]*? for mod ([\\w-]+) failed|(?:InjectionError|InvalidInjectionException|MixinApplyError|MixinTransformerError)[^\\n]* from mod ([\\w-]+)")
 
     /** Null when the log does not say anything we know. */
-    fun explain(log: String): String? {
+    fun explain(log: String, pinned: Boolean = false): String? {
+        if (pinned && needs.findAll(log).any { m -> m.groupValues[4].ifEmpty { m.groupValues[5] } in loaders }) return t(
+            "Mody potrzebują nowszej wersji loadera niż ta, którą masz wybraną. Wejdź w Profile, dotknij ołówka przy tym profilu i ustaw wersję loadera na „Najnowsza”.",
+            "The mods need a newer loader than the one you chose. Go to Profiles, tap the pencil at this profile and set the loader's version to “Newest”.",
+        )
         val mods = (needs.findAll(log).map(::missing) + breaks.findAll(log).map { m ->
             val other = m.groupValues[2].ifEmpty { m.groupValues[4] }
             t("Mody „${m.groupValues[1]}” i „$other” nie działają razem. Wyłącz jeden z nich.", "The mods “${m.groupValues[1]}” and “$other” do not work together. Turn one of them off.")
@@ -40,7 +45,7 @@ object Crash {
         val other = name.ifEmpty { bare }
         return when {
             id.ifEmpty { bare } == "minecraft" -> t("Mod „$mod” jest do innej wersji Minecrafta. Poszukaj jego wersji dla tej, w którą grasz, albo go wyłącz.", "The mod “$mod” is for another version of Minecraft. Look for one made for the version you play, or turn it off.")
-            id.ifEmpty { bare } in setOf("fabricloader", "fabric-loader", "java") -> t("Mod „$mod” potrzebuje nowszego Fabrica, niż ma ta wersja aplikacji. Wyłącz go albo użyj starszej wersji moda.", "The mod “$mod” needs a newer Fabric than this version of the app has. Turn it off or use an older version of the mod.")
+            id.ifEmpty { bare } in loaders + "java" -> t("Mod „$mod” potrzebuje nowszego Fabrica, niż ma ta wersja aplikacji. Wyłącz go albo użyj starszej wersji moda.", "The mod “$mod” needs a newer Fabric than this version of the app has. Turn it off or use an older version of the mod.")
             m.groupValues[6] == "which is missing" -> t("Mod „$mod” potrzebuje moda „$other”, którego nie masz. Dodaj go w zakładce Mody.", "The mod “$mod” needs the mod “$other”, which you do not have. Add it under Mods.")
             else -> t("Mod „$mod” potrzebuje innej wersji moda „$other” ($version; masz ${m.groupValues[7]}). Zaktualizuj oba.", "The mod “$mod” needs another version of the mod “$other” ($version; you have ${m.groupValues[7]}). Update both.")
         }

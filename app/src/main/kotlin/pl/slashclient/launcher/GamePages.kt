@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SliderDefaults
@@ -339,7 +340,9 @@ internal fun MainActivity.TrimClip(s: Shot, close: () -> Unit, done: () -> Unit)
             else {
                 Text(t("Od ${time(part.start)} do ${time(part.endInclusive)}, razem ${time(part.endInclusive - part.start + 1)}. Powstanie nowy klip, ten zostanie.", "From ${time(part.start)} to ${time(part.endInclusive)}, ${time(part.endInclusive - part.start + 1)} in all. This makes a new clip and keeps this one."), color = Muted, fontSize = 13.sp)
                 RangeSlider(
-                    part, { new -> at = (if (new.start != part.start) new.start else new.endInclusive).toInt(); part = new }, valueRange = 0f..(count - 1).toFloat(),
+                    part, { new -> at = (if (new.start != part.start) new.start else new.endInclusive).toInt(); part = new },
+                    // at the very edge a drag is Android's own “back”
+                    Modifier.padding(horizontal = 24.dp).systemGestureExclusion(), valueRange = 0f..(count - 1).toFloat(),
                     colors = SliderDefaults.colors(look.light, look.accent, inactiveTrackColor = Color.White.copy(alpha = .1f)),
                 )
                 Primary(if (working) t("Chwila…", "One moment…") else t("Zapisz jako nowy klip", "Save as a new clip"), Modifier.fillMaxWidth()) {
