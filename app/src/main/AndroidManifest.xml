@@ -14,7 +14,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
-    <application android:name=".SlashApp" android:label="SlashClient" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:hasFragileUserData="true"
+    <!-- allowNativeHeapPointerTagging: Java 8 (Forge before 1.17) builds its code out of addresses and stops at those with Android's mark in them -->
+    <application android:name=".SlashApp" android:allowNativeHeapPointerTagging="false" android:label="SlashClient" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:hasFragileUserData="true"
         android:largeHeap="true" android:enableOnBackInvokedCallback="false" android:theme="@style/App">
         <meta-data android:name="SDL_ENV.SDL_ORIENTATIONS" android:value="LandscapeLeft LandscapeRight" />
         <!-- the game goes on when the player looks at another app, so a server does not drop them at once -->

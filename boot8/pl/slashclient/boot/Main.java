@@ -1,9 +1,6 @@
 package pl.slashclient.boot;
 
-import java.io.File;
 import java.io.IOException;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,16 +29,7 @@ public class Main {
         java.awt.GraphicsEnvironment.isHeadless();
         String lwjgl = System.getProperty("slash.lwjgl");
         if (lwjgl != null) olderLwjgl(lwjgl);
-        ClassLoader loader = Main.class.getClassLoader();
-        String game = System.getProperty("slash.game");
-        if (game != null) {
-            String[] jars = game.split(":");
-            URL[] urls = new URL[jars.length];
-            for (int i = 0; i < jars.length; i++) urls[i] = new File(jars[i]).toURI().toURL();
-            loader = new URLClassLoader(urls, loader);
-            Thread.currentThread().setContextClassLoader(loader);
-        }
-        Class.forName(System.getProperty("slash.main"), true, loader).getMethod("main", String[].class).invoke(null, (Object) args);
+        Class.forName(System.getProperty("slash.main")).getMethod("main", String[].class).invoke(null, (Object) args);
     }
 
     static void olderLwjgl(String tag) throws IOException {

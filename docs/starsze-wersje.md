@@ -92,10 +92,13 @@ bibliotekach, więc nowa wersja działa bez aktualizacji launchera, dopóki nie 
 Forge przed 1.17 nie rusza z nowszą Javą, więc aplikacja ma też Javę 8 (`jre8.zip`, z tego samego projektu co 25; rozpakowuje się dopiero
 przy pierwszym takim profilu). Startuje ją `boot8.jar` (`boot8/`), odpowiednik `boot.jar`; `lwjgl2/` też jest kompilowane dla Javy 8.
 
+Na telefonie (ARM) Java 8 potrzebuje jeszcze dwóch rzeczy, których emulator x86 nie pokazuje: adresów pamięci bez znacznika Androida
+(`allowNativeHeapPointerTagging` w manifeście) i wyłączonej kontroli zamykania plików (`fdsan` w `native/game.cpp`).
+
 | Forge | Co inaczej |
 |---|---|
 | 1.7.10–1.12.1 | stary instalator, który działa tylko w oknie: `Loaders.unpack` sam wypakowuje Forge i pobiera biblioteki z listy |
-| 1.7.10–1.12.2 | Forge przegląda wszystkie jary gry, a na klasach dla nowszej Javy w LWJGL 3 się zatrzymuje: nasz LWJGL jest poza tą listą (`slash.game`) |
+| 1.7.10–1.12.2 | Forge przegląda wszystkie jary gry, a na klasach dla nowszej Javy w LWJGL 3 się zatrzymuje: nasz LWJGL dostaje jako część Javy (`java.ext.dirs`) |
 | 1.7.10–1.12.2 | okno ładowania Forge jest wyłączone (`config/splash.properties`), bo rysuje z drugiego wątku |
 | do 1.7.2 | nie ma: starsze Forge podmienia pliki w samym `client.jar` |
 

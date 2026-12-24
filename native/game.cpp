@@ -1,4 +1,5 @@
 // Starts the desktop Java inside this process, on the thread SDL calls its main thread.
+#include <android/fdsan.h>
 #include <android/log.h>
 #include <dlfcn.h>
 #include <jni.h>
@@ -62,6 +63,8 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     std::string libs = home + "/lib/";
     bool old = false;
     for (const char* cpu : {"aarch64/", "amd64/"}) if (!access((home + "/lib/" + cpu).c_str(), F_OK)) { libs += cpu; old = true; }
+    // It also closes a file opened with fopen by its number (only on ARM), and Android would end the game for that.
+    if (old) android_fdsan_set_error_level(ANDROID_FDSAN_ERROR_LEVEL_DISABLED);
     for (const char* lib : {"server/libjvm.so", "libverify.so", "libjava.so", old ? "libzip.so" : "libjimage.so", "libnet.so", "libnio.so"}) {
         void* handle = dlopen((libs + lib).c_str(), RTLD_NOW | RTLD_GLOBAL);
         if (!handle) { LOG("cannot load %s: %s", lib, dlerror()); return 1; }

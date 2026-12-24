@@ -8,6 +8,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
@@ -217,13 +218,20 @@ object Game {
         // Java 8 has no modules and stops at options about them
         fun own(what: String) = launch.getJSONArray(what).let { a -> (0 until a.length()).map(a::getString) }.filter { !old || what == "game" || !it.startsWith("--") }.toTypedArray()
         val lwjgl2 = launch.optBoolean("lwjgl2")
-        // Forge before 1.13 looks for mods in all the game's jars and stops at the newer classes in our LWJGL, so that one is not among them
-        val (named, apart) = (0 until jars.length()).map { Install.place(context.filesDir, profile, jars.getString(it)).path }.partition { !old || !lwjgl2 || "/org/lwjgl/" in it }
-        val classpath = (listOf("${context.filesDir}/${if (old) "boot8.jar" else "boot.jar"}") + (if (lwjgl2) listOf("${context.filesDir}/lwjgl2.jar") else emptyList()) + named).joinToString(":")
+        val named = (if (lwjgl2) listOf(File(context.filesDir, "lwjgl2.jar")) else emptyList()) + (0 until jars.length()).map { Install.place(context.filesDir, profile, jars.getString(it)) }
+        // Forge before 1.13 looks for mods in all the game's jars and stops at the newer classes in our LWJGL, so that one comes as a part of Java
+        val apart = if (old && lwjgl2) named.filter { it.name == "lwjgl2.jar" || "/org/lwjgl/" in it.path } else emptyList()
+        val beside = File(context.filesDir, "lwjgl2-ext")
+        if (apart.isNotEmpty()) {
+            beside.deleteRecursively()
+            beside.mkdirs()
+            apart.forEach { Files.createSymbolicLink(File(beside, it.name).toPath(), it.toPath()) }
+        }
+        val classpath = (listOf(File(context.filesDir, if (old) "boot8.jar" else "boot.jar")) + (named - apart.toSet())).joinToString(":")
         return arrayOf(
             log(context).path, Install.javaDir(context, old).path, dir.path, "pl/slashclient/boot/Main",
             "-Djava.class.path=$classpath",
-            *(if (apart.isEmpty()) emptyArray() else arrayOf("-Dslash.game=" + apart.joinToString(":"))),
+            *(if (apart.isEmpty()) emptyArray() else arrayOf("-Djava.ext.dirs=$beside:${Install.javaDir(context, true)}/lib/ext")),
             "-Dslash.main=" + launch.getString("mainClass").let { if (profile.plain && "fabricmc" in it) "net.minecraft.client.main.Main" else it },
             *(if (profile.kind == Profile.NO_HUD) arrayOf("-Dfabric.debug.disableModIds=slashclient-hud") else emptyArray()),
             "-Dslash.dns=$dns",
