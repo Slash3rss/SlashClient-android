@@ -234,6 +234,8 @@ object Game {
             *(if (apart.isEmpty()) emptyArray() else arrayOf("-Djava.ext.dirs=$beside:${Install.javaDir(context, true)}/lib/ext")),
             "-Dslash.main=" + launch.getString("mainClass").let { if (profile.plain && "fabricmc" in it) "net.minecraft.client.main.Main" else it },
             *(if (profile.kind == Profile.NO_HUD) arrayOf("-Dfabric.debug.disableModIds=slashclient-hud") else emptyArray()),
+            // our mod: there is no mouse wheel here
+            "-Dslashclient.touch=true",
             "-Dslash.dns=$dns",
             "-Xmx${Weak.memory(profile.weak, profile.memory.takeIf { it > 0 } ?: Settings(context).memory)}M",
             "-XX:StackShadowPages=32",
