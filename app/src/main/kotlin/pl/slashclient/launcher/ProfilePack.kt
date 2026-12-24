@@ -21,7 +21,7 @@ import org.json.JSONObject
  */
 object ProfilePack {
     private const val INDEX = "modrinth.index.json"
-    private const val SETTINGS = "slashclient.profile.json"
+    const val SETTINGS = "slashclient.profile.json"
     private val content = listOf("mods", "resourcepacks", "shaderpacks")
     private val config = listOf("config", "defaultconfigs", "kubejs", "scripts")
 
@@ -65,7 +65,7 @@ object ProfilePack {
             if (p.icon == "custom" && p.picture.exists()) pack(p.picture)
             val parts = JSONArray(content + listOfNotNull("config", "options".takeIf { options }, "servers".takeIf { servers }, "settings", "worlds".takeIf { worlds }))
             // without the memory: what is right for a phone is wrong for a PC and the other way round
-            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else p.loader.word).put("loaderVersion", if (p.plain) "" else p.loaderVersion).put("icon", p.icon).put("hud", p.kind != Profile.NO_HUD && p.kind != Profile.PLAIN).apply { if (cloud) put("cloudSkip", JSONArray(skip.sorted())) }.toString(2).toByteArray())
+            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else p.loader.word).put("loaderVersion", if (p.plain) "" else p.loaderVersion).put("icon", p.icon).put("hud", p.hud).put("jvmArgs", if (SETTINGS in skip) "" else travelling(p.java)).apply { if (cloud) put("cloudSkip", JSONArray(skip.sorted())) }.toString(2).toByteArray())
             put(
                 INDEX,
                 JSONObject().put("formatVersion", 1).put("game", "minecraft").put("versionId", "1.0.0").put("name", p.name).put("summary", t("Profil wyeksportowany z SlashClient", "Profile exported from SlashClient"))
@@ -73,6 +73,9 @@ object ProfilePack {
             )
         }
     }
+
+    /** Options for Java that are right on another device too: the memory of a phone is wrong for a PC and the other way round. */
+    fun travelling(java: String) = java.replace(Regex("(?<!\\S)-Xm[xsn]\\S*"), " ").trim().replace(Regex(" {2,}"), " ")
 
     private fun own(p: Profile, folder: String) = File(p.dir, folder).listFiles().orEmpty().filter { !it.name.startsWith(".") && !it.name.endsWith(".disabled") && !it.name.endsWith(".part") && !it.name.startsWith("slashclient-hud") }
 
@@ -100,11 +103,11 @@ object ProfilePack {
         secret.containsMatchIn(m.groupValues[1]) && value.length >= 4 && !harmless.matches(value) && !about.containsMatchIn(m.groupValues[1])
     }.map { it.groupValues[1] } + if (webhook.containsMatchIn(text)) listOf("webhook URL") else emptyList()).distinct().take(6).toList()
 
-    /** Files that should not go to someone else unasked: with what looks like a secret in them, or (an empty list) too big to search. */
+    /** Files that should not go to someone else unasked (SETTINGS for the options for Java): with what looks like a secret in them, or (an empty list) too big to search. */
     fun risky(p: Profile, options: Boolean): Map<String, List<String>> = (config + if (options) listOf("options.txt") else emptyList())
         .flatMap { File(p.dir, it).walkTopDown().filter { f -> f.isFile && texts.containsMatchIn(f.name) } }
         .associate { f -> f.relativeTo(p.dir).invariantSeparatorsPath to if (f.length() > 1 shl 20) emptyList() else secrets(f.readText()).ifEmpty { null } }
-        .mapNotNull { (name, keys) -> keys?.let { name to it } }.toMap()
+        .mapNotNull { (name, keys) -> keys?.let { name to it } }.toMap() + secrets(p.java).let { if (it.isEmpty()) emptyMap() else mapOf(SETTINGS to it) }
 
     private fun sums(f: File): Pair<String, String> {
         val sha1 = MessageDigest.getInstance("SHA-1")
@@ -144,7 +147,7 @@ object ProfilePack {
     // ---- reading
 
     /** A pack the player picked: what it holds, before anything is done with it. */
-    class Pack(val file: File, val name: String, val version: String, val icon: String, val links: List<JSONObject>, val mods: Int, val worlds: Int, val size: Long, /** Mods their authors let one download only by hand. */ val byHand: List<String>, /** Profile.kind */ val kind: String = "")
+    class Pack(val file: File, val name: String, val version: String, val icon: String, val links: List<JSONObject>, val mods: Int, val worlds: Int, val size: Long, /** Mods their authors let one download only by hand. */ val byHand: List<String>, /** Profile.kind */ val kind: String = "", val noHud: Boolean = false, val java: String = "")
 
     fun open(file: File, versions: List<String>): Pack = try {
         ZipFile(file).use { zip ->
@@ -169,6 +172,7 @@ object ProfilePack {
                 links.sumOf { it.optLong("fileSize") } + inside.sumOf { it.size.coerceAtLeast(0) },
                 if (hand == null) emptyList() else hand.each().map { it.optString("title") },
                 if (loader != null && loader != Loader.FABRIC) loader.kind else if (own == null) "" else if (own.optString("loader") == "vanilla") Profile.PLAIN else if (!own.optBoolean("hud", true)) Profile.NO_HUD else "",
+                loader != null && own?.optBoolean("hud", true) == false, travelling(own?.optString("jvmArgs").orEmpty().take(2000)),
             )
         }
     } catch (e: ZipException) {
@@ -186,7 +190,7 @@ object ProfilePack {
     fun import(files: File, pack: Pack, taken: List<String>, progress: (Int, Int) -> Unit): Profile {
         val need = pack.size + (100L shl 20)
         if (files.usableSpace < need) throw Storage.full(need, files)
-        return Profiles.build(files, Profile(files, pack.version, Profiles.freeName(pack.name, taken), false, pack.icon, kind = pack.kind)) { dir ->
+        return Profiles.build(files, Profile(files, pack.version, Profiles.freeName(pack.name, taken), false, pack.icon, kind = pack.kind, java = pack.java, noHud = pack.noHud)) { dir ->
             for ((i, f) in pack.links.withIndex()) {
                 progress(i, pack.links.size)
                 val to = File(dir, f.getString("path").replace('\\', '/'))

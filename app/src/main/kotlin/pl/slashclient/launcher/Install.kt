@@ -101,8 +101,10 @@ object Install {
     private fun hud(context: Context, version: String, loader: Loader) =
         if (loader.installer) buildFor(version, builds(context, loader))?.let { "mod/${loader.word}-$it.txt" } else hud(context, version)?.let { "versions/$it/$HUD" }
 
+    fun hasHud(context: Context, version: String, loader: Loader) = hud(context, version, loader) != null
+
     /** Whether the game of this profile has our mod. */
-    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && hud(context, p.version, p.loader) != null && needsLoader(context, p) == null
+    fun withHud(context: Context, p: Profile) = p.hud && hasHud(context, p.version, p.loader) && needsLoader(context, p) == null
 
     /** Those of `versions` in which our mod runs. */
     fun modded(context: Context, versions: List<String>) = own(context).map { launch(context, it).optString("mod") }.let { ranges -> versions.filter { v -> ranges.any { Mojang.within(v, it) } } }
@@ -207,7 +209,7 @@ object Install {
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
         val hud = File(dir, "mods/slashclient-hud.jar")
         // a version for which our mod was not built starts without it
-        val mod = hud(context, profile.version, profile.loader)
+        val mod = (if (profile.loader == Loader.FABRIC || profile.hud) hud(context, profile.version, profile.loader) else null)
             // which it needs, but not on NeoForge and Forge
             ?.takeIf { if (profile.loader.installer) needsLoader(context, profile) == null else files.any { it.path.startsWith("mods/fabric-api-") } }
         if (mod != null) putHud(context.assets.open("hud.zip"), context.assets.open(mod).bufferedReader().use { it.readLines() }, hud)

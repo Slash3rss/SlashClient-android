@@ -181,7 +181,7 @@ private fun MainActivity.GifPicker(gifs: Gifs, close: () -> Unit, pick: (Gif) ->
             LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(found.orEmpty(), { it.id }) { g ->
                     val name = g.title.ifEmpty { "GIF" }
-                    Shot(s.media(g.still), Modifier.fillMaxWidth().aspectRatio(1f).glass(10.dp, Well).clickable(role = Role.Button) { pick(g) }.semantics { contentDescription = name })
+                    GifShot(g.still, g.moving, Modifier.fillMaxWidth().aspectRatio(1f).glass(10.dp, Well).clickable(role = Role.Button) { pick(g) }.semantics { contentDescription = name })
                 }
                 if (found != null && next.isNotEmpty()) item("more", { GridItemSpan(maxLineSpan) }) {
                     LaunchedEffect(next) { load(true) }

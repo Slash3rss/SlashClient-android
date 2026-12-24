@@ -177,4 +177,70 @@ class ParityTest {
         assertTrue(p.refund, p.refund.endsWith(": bo tak"))
         assertEquals("", p.period)
     }
+
+    // ---- with our mod or without it
+
+    @Test
+    fun aLoaderGameCanGoWithoutOurMod() {
+        val p = Profiles.save(Profile(File(folder.root, "profiles/2"), "1.21.1", "P", false, kind = Loader.NEOFORGE.kind))
+        assertTrue(p.hud)
+        file(File(p.dir, "installed"), "x")
+        val off = Profiles.toHud(p, false)
+        assertFalse(off.hud)
+        // the next start has to take the mod away
+        assertFalse(File(p.dir, "installed").exists())
+        assertFalse(Profiles.all(folder.root, emptyList()).single().hud)
+        assertTrue(Profiles.toHud(off, true).hud)
+        // on Fabric the kind says it, whatever was chosen for the loader before
+        assertTrue(off.copy(kind = "").hud)
+        assertFalse(p.copy(kind = Profile.NO_HUD).hud)
+        assertFalse(p.copy(kind = Profile.PLAIN).hud)
+    }
+
+    @Test
+    fun aPackCarriesTheChoiceAndTheOptionsForJava() {
+        val p = Profiles.save(Profile(File(folder.root, "profiles/3"), "1.21.1", "P", false, kind = Loader.NEOFORGE.kind, java = "-Xmx6G -XX:+UseZGC -Da=\"b c\" -Xms1024m", noHud = true))
+        fun back(p: Profile, skip: Set<String> = emptySet()): ProfilePack.Pack {
+            val to = File(folder.root, "out.mrpack")
+            ProfilePack.write(p, "21.1.10", false, to.outputStream(), skip = skip) { emptyMap() }
+            return ProfilePack.open(to, listOf("1.21.1"))
+        }
+        val got = back(p)
+        assertEquals("-XX:+UseZGC -Da=\"b c\"", got.java)
+        assertTrue(got.noHud)
+        assertEquals(Loader.NEOFORGE.kind, got.kind)
+        val made = ProfilePack.import(folder.root, got, emptyList()) { _, _ -> }
+        assertEquals(got.java, made.java)
+        assertFalse(made.hud)
+        assertFalse(back(p.copy(noHud = false)).noHud)
+        val secret = p.copy(java = "-Dapi.token=abcdef123")
+        assertEquals(setOf(ProfilePack.SETTINGS), ProfilePack.risky(secret, false).keys)
+        assertEquals("", back(secret, setOf(ProfilePack.SETTINGS)).java)
+    }
+
+    @Test
+    fun buttonsOfOurModHideWithoutIt() {
+        val all = Button.defaults()
+        assertEquals(all, Button.inGame(all, true))
+        assertEquals(listOf("SC", "Zoom"), (all - Button.inGame(all, false).toSet()).map { it.label })
+        // one the player named is for another mod
+        assertEquals(1, Button.inGame(listOf(Button(all.first { it.label == "Zoom" }.code, "Lupa", 0f, 0f, 46f)), false).size)
+    }
+
+    @Test
+    fun theInstallersLibrariesAreFoundOnce() {
+        fun lib(path: String, url: String) = """{"downloads":{"artifact":{"path":"$path","url":"$url","sha1":"ab","size":5}}}"""
+        val a = JSONObject("""{"libraries":[${lib("a.jar", "https://m/a.jar")},${lib("own.jar", "")}]}""")
+        val b = JSONObject("""{"libraries":[${lib("a.jar", "https://m/a.jar")},${lib("b.jar", "https://m/b.jar")},{"name":"old"}]}""")
+        assertEquals(listOf("a.jar", "b.jar"), Loaders.wanted(a, b).map { it.path })
+        assertEquals("https://m/b.jar", Loaders.wanted(a, b)[1].url)
+    }
+
+    @Test
+    fun aGifMovesOnlyFromItsProvider() {
+        fun message(a: String) = "[GIF] kot\nslashgif:{\"s\":\"https://i.giphy.com/s.gif\",\"a\":\"$a\",\"w\":2,\"h\":1}"
+        assertEquals("https://media1.giphy.com/a.webp", moving(message("https://media1.giphy.com/a.webp")))
+        assertNull(moving(message("https://evil.example/a.webp")))
+        assertNull(moving("kot"))
+    }
 }

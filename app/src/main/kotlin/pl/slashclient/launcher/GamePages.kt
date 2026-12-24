@@ -83,7 +83,7 @@ internal fun MainActivity.LoaderVersion(p: Profile, change: (Profile) -> Unit) {
             if (v != p.loaderVersion) work(null, after = { now?.let(change) }) { now = Profiles.toLoader(p, v) }
         } },
     )
-    val needs = remember(p) { Install.needsLoader(this, p) }
+    val needs = remember(p) { if (p.hud) Install.needsLoader(this, p) else null }
     if (needs != null) Text(t("Mod SlashClient wymaga ${p.loader.title} $needs lub nowszej, więc z tą wersją gra ruszy bez niego.", "The SlashClient mod needs ${p.loader.title} $needs or newer, so with this version the game starts without it."), color = Muted, fontSize = 13.sp)
     else if (p.loaderVersion.isNotEmpty()) Text(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć. Pliki gry dla tej wersji pobiorą się przy następnym GRAJ.", "With an older version newer mods, the SlashClient mod too, may not start. The game's files for this version are downloaded at the next PLAY."), color = Muted, fontSize = 13.sp)
 }
@@ -131,7 +131,7 @@ internal fun MainActivity.GameFiles(p: Profile) {
     fun go(to: MainActivity.Screen) { edited = p; screen = to }
     if (Keybinds.readable(p.version)) Item(Icon.KEYBOARD, t("Konflikty klawiszy", "Key conflicts"), t("Dwie czynności na jednym klawiszu, np. po dodaniu moda", "Two actions on one key, such as after adding a mod")) { go(MainActivity.Screen.KEYS) }
     Item(Icon.CONFIGS, t("Pliki ustawień modów", "Files of mod settings"), t("Edycja folderu config, z kopią poprzedniej wersji", "Edit the config folder, with a copy of the version before")) { go(MainActivity.Screen.CONFIGS) }
-    if (p.plain || p.kind == Profile.NO_HUD) return
+    if (!p.hud) return
     Item(Icon.COPY, t("Kopiuj kod HUD-u", "Copy the HUD code"), t("Dla znajomego, do innego profilu albo na komputer", "For a friend, another profile or a PC")) {
         var code = ""
         work(null, always = true, after = { if (code.isNotEmpty()) { copy(code); message = t("Kod ustawień HUD jest w schowku.", "The code of the HUD settings is on the clipboard.") } }) { code = HudCode.copy(p) }

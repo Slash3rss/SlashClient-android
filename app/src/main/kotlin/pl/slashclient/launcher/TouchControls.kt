@@ -63,6 +63,9 @@ class Button(var code: Int, var label: String, var x: Float, var y: Float, var s
         fun rest(buttons: List<Button>) = actions.filter { a -> buttons.none { it.code == a.first } }
             .map { Button(it.first, it.third, 0f, 0f, 0f, it.first in lasting) }
 
+        /** Only our mod knows these two; without it the panel still offers C, which other mods take for zooming. */
+        fun inGame(buttons: List<Button>, hud: Boolean) = if (hud) buttons else buttons.filter { (it.code to it.label) !in setOf(KeyEvent.KEYCODE_SHIFT_RIGHT to "SC", KeyEvent.KEYCODE_C to "Zoom") }
+
         fun defaults() = listOf(
             Button(KeyEvent.KEYCODE_SPACE, t("Skok", "Jump"), .925f, .76f, 68f),
             Button(ATTACK, t("Atak", "Attack"), .925f, .50f, 58f),
@@ -193,7 +196,8 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
         val hold = Runnable { startHold(this) }
     }
 
-    private val buttons = Button.load(settings.buttons)
+    private val hud = Install.withHud(context, Profiles.current(context))
+    private val buttons = Button.inGame(Button.load(settings.buttons), hud)
     private val look = settings.look / 100f
     private val slop = 10 * dp
     private val fingers = HashMap<Int, Finger>()
@@ -212,7 +216,7 @@ class TouchControls(context: Context, private val scale: Float) : ButtonsView(co
     private var shiftClick = false
     private var rightClick = false
     private var more = false
-    private val rest = Button.rest(buttons)
+    private val rest = Button.rest(buttons).filter { hud || it.code != KeyEvent.KEYCODE_SHIFT_RIGHT }
 
     /** A real keyboard or mouse is in use: the buttons step aside until the next touch. */
     var away = false

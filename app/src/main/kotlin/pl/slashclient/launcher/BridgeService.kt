@@ -84,7 +84,7 @@ object GameLink : ServiceConnection, Handler.Callback {
         hello.putParcelable("port", ParcelFileDescriptor.dup(port))
         hello.putString("key", key)
         hello.putString("version", profile.version)
-        hello.putString("mod", Mods.describe(File(profile.dir, "mods/slashclient-hud.jar"))?.version ?: "0")
+        hello.putString("mod", File(profile.dir, "mods/slashclient-hud.jar").takeIf { it.exists() }?.let { Mods.describe(it) }?.version ?: "0")
         account(account.uuid, account.name, account.offline)
         context.applicationContext.run { bindService(Intent(this, BridgeService::class.java), this@GameLink, Context.BIND_AUTO_CREATE) }
         listOf("-Dslashclient.bridge=http://127.0.0.1:${(Os.getsockname(port) as InetSocketAddress).port}", "-Dslashclient.bridgeKey=$key", "-Dslashclient.game=$game")

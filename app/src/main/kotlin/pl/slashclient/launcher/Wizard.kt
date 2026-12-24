@@ -69,6 +69,14 @@ private fun MainActivity.kinds(version: String) = kinds().filter { it.first == P
     else t(", bez moda SlashClient", ", without the SlashClient mod") + if (ours.isEmpty()) "" else t(" (jest na: ${ours.joinToString()})", " (it is there for: ${ours.joinToString()})"))
 }
 
+/** The choice Fabric has as a kind of its own. */
+@Composable
+private fun MainActivity.OurMod(kind: String, version: String, on: Boolean, set: (Boolean) -> Unit) {
+    val loader = Loader.of(kind)
+    if (kind == Profile.PLAIN || loader == Loader.FABRIC || !remember(kind, version) { Install.hasHud(this, version, loader) }) return
+    Toggle(t("Mod SlashClient w grze", "The SlashClient mod in the game"), on, set)
+}
+
 /** Tells when the chosen loader has nothing for this version yet. */
 @Composable
 private fun LoaderNote(kind: String, version: String) {
@@ -118,6 +126,7 @@ internal fun MainActivity.Memory(chosen: Int, pick: (Int) -> Unit) {
 internal class Draft(version: String, weak: String) {
     var version by mutableStateOf(version)
     var kind by mutableStateOf("")
+    var hud by mutableStateOf(true)
     var weak by mutableStateOf(weak)
     var faster by mutableStateOf(true)
     var memory by mutableIntStateOf(0)
@@ -137,6 +146,7 @@ private fun MainActivity.GameStep(d: Draft, versions: List<String>) {
         Label(t("Rodzaj gry", "Kind of game"))
         Tiles(kinds(d.version), d.kind) { d.kind = it }
         LoaderNote(d.kind, d.version)
+        OurMod(d.kind, d.version, d.hud) { d.hud = it }
     }
 }
 
@@ -153,7 +163,7 @@ private fun MainActivity.RunStep(d: Draft) {
 
 /** Makes the profile (or fills `into`, one nobody played yet) and chooses it; its mods come after that. */
 private fun MainActivity.make(d: Draft, into: Profile? = null) {
-    val p = Profiles.save((into ?: Profiles.create(filesDir, "", d.version)).copy(version = d.version, name = d.name?.trim().orEmpty().ifEmpty { d.usual }, kind = d.kind, weak = d.weak, memory = d.memory))
+    val p = Profiles.save((into ?: Profiles.create(filesDir, "", d.version)).copy(version = d.version, name = d.name?.trim().orEmpty().ifEmpty { d.usual }, kind = d.kind, weak = d.weak, memory = d.memory, noHud = !d.hud))
     choose(p)
     if (d.faster && !d.plain) work(null) {
         try {
@@ -193,7 +203,7 @@ internal fun MainActivity.NewProfile(versions: List<String>) = Card {
         else -> {
             Field(d.name ?: d.usual, t("Nazwa profilu", "Name of the profile")) { d.name = it.take(40) }
             val lines = listOfNotNull(
-                "Minecraft ${d.version}", if (d.plain) kinds().last().second else kinds().first { it.first == d.kind }.second,
+                "Minecraft ${d.version}", if (d.plain) kinds().last().second else kinds().first { it.first == d.kind }.second + if (d.hud || Loader.of(d.kind) == Loader.FABRIC) "" else t(", bez moda SlashClient", ", without the SlashClient mod"),
                 if (d.plain) null else t("Mody wydajności: ", "Mods for speed: ") + if (d.faster) t("tak", "yes") else t("nie", "no"),
                 t("Tryb dla słabszych telefonów: ", "Mode for slower phones: ") + modes().first { it.first == d.weak }.second.lowercase(),
             )
@@ -308,6 +318,10 @@ internal fun MainActivity.MoreOptions(p: Profile, versions: List<String>, change
             }
         } })
         LoaderNote(p.kind, p.version)
+        if (!p.plain) OurMod(p.kind, p.version, p.hud) { on ->
+            var now: Profile? = null
+            work(null, after = { now?.let(change) }) { now = Profiles.toHud(p, on) }
+        }
         LoaderVersion(p, change)
     }
     modes().let { all ->

@@ -9,7 +9,7 @@ class Gifs(val provider: String, val proxy: Boolean) {
 }
 
 /** A GIF or a sticker found, and the message that carries it; the same text as gifMessage.ts on a PC. */
-class Gif private constructor(val id: String, val title: String, val still: String, val shape: Float, val message: String) {
+class Gif private constructor(val id: String, val title: String, val still: String, val moving: String, val shape: Float, val message: String) {
     companion object {
         private val HOST = Regex("https://((media\\d?|i)\\.giphy\\.com|(media\\d?|c)\\.tenor\\.com)/[^\\s]*")
         fun fine(url: String) = url.length <= 500 && HOST.matches(url)
@@ -32,7 +32,7 @@ class Gif private constructor(val id: String, val title: String, val still: Stri
             ).joinToString(",", "{", "}").replace("\\/", "/")
             // the chat needs neither the film nor the still one
             val message = listOf(text(still, mp4), text(still, null), text(null, null)).firstOrNull { it.length <= Social.MAX_TEXT } ?: return null
-            return Gif(id, title, still ?: preview, w.toFloat() / h, message)
+            return Gif(id, title, still ?: preview, preview, w.toFloat() / h, message)
         }
     }
 }

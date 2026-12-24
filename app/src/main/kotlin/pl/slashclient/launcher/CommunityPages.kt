@@ -341,7 +341,7 @@ private fun MainActivity.PostBubble(p: Post, before: Post?, me: Me?, may: Boolea
             p.poll != null -> PollView(p.poll, may, vote)
             p.picture != null -> ChatPicture(p.picture, p.image?.optInt("w") ?: 0, p.image?.optInt("h") ?: 0, menu) { social!!.communities.picture(p) }
             p.image != null -> Text(if (p.image.optBoolean("expired")) t("Zdjęcie wygasło i zniknęło z serwera.", "The picture expired and is gone from the server.") else t("Zdjęcie usunięte", "Picture deleted"), color = Faint)
-            gif != null -> GifShot(gif)
+            gif != null -> GifShot(gif, p.text)
             else -> { Text(linked(p.text)); CommunityLink(p.text) }
         }
         Text(listOfNotNull(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(p.at)), if (p.edited && !p.deleted) t("edytowano", "edited") else null, if (p.pinned) t("przypięta", "pinned") else null).joinToString(" · "), color = Faint, fontSize = 11.sp)

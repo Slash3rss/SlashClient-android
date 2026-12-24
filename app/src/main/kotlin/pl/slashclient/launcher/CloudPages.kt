@@ -191,7 +191,7 @@ private fun MainActivity.Codes(s: Social, progress: (String) -> Unit) {
         Toggle(t("Także lista serwerów", "The server list too"), servers) { servers = it }
         if (risky.isNotEmpty()) {
             Text(t("W tych plikach mogą być hasła albo tokeny, więc zostaną na telefonie. Włącz te, które na pewno można dać innym.", "These files may hold passwords or tokens, so they stay on the phone. Turn on those that are surely fine to give to others."), color = Gold)
-            for ((file, keys) in risky) Toggle("$file\n" + keys.joinToString().ifEmpty { t("za duży, żeby go sprawdzić", "too big to check") }, file in allowed) { allowed = if (it) allowed + file else allowed - file }
+            for ((file, keys) in risky) Toggle((if (file == ProfilePack.SETTINGS) t("Dodatkowe argumenty Javy", "More Java arguments") else file) + "\n" + keys.joinToString().ifEmpty { t("za duży, żeby go sprawdzić", "too big to check") }, file in allowed) { allowed = if (it) allowed + file else allowed - file }
         }
         Primary(t("Utwórz kod", "Make a code"), Modifier.fillMaxWidth()) {
             progress(t("Pakuję i wysyłam…", "Packing and sending…"))

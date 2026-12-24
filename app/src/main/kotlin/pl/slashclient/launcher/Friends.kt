@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.widget.ImageView
+import androidx.compose.ui.viewinterop.AndroidView
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -76,6 +79,8 @@ import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.nio.ByteBuffer
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -526,7 +531,7 @@ private fun MainActivity.Bubble(m: Message, before: Message?, state: SocialState
                 }
                 waypoint != null -> WaypointCard(waypoint, mine)
                 m.picture != null -> ChatPicture(m.picture, m.w, m.h, menu) { social!!.picture(m.picture) }
-                gif != null -> GifShot(gif)
+                gif != null -> GifShot(gif, m.text)
                 else -> {
                     Text(linked(m.text), color = if (m.unreadable) Muted else Ink)
                     if (!m.unreadable) CommunityLink(m.text)
@@ -560,7 +565,7 @@ internal fun gif(text: String): Pair<String, Float>? {
         val j = JSONObject(text.substring(at + 10))
         val url = j.optString("s").ifEmpty { j.getString("a") }
         val shape = j.getInt("w").toFloat() / j.getInt("h")
-        if (Regex("https://((media\\d?|i)\\.giphy\\.com|(media\\d?|c)\\.tenor\\.com)/[^\\s]*").matches(url)) url to shape.coerceIn(.3f, 4f) else null
+        if (Gif.fine(url)) url to shape.coerceIn(.3f, 4f) else null
     } catch (e: JSONException) {
         null
     } catch (e: ArithmeticException) {
@@ -568,8 +573,37 @@ internal fun gif(text: String): Pair<String, Float>? {
     }
 }
 
+/** The moving picture of a message in which gif() found a still one. */
+internal fun moving(text: String) = try { JSONObject(text.substringAfter("\nslashgif:")).text("a").takeIf(Gif::fine) } catch (e: JSONException) { null }
+
 @Composable
-internal fun MainActivity.GifShot(gif: Pair<String, Float>) = Shot(social!!.media(gif.first), Modifier.width(220.dp).aspectRatio(gif.second).semantics { contentDescription = "GIF" })
+internal fun MainActivity.GifShot(gif: Pair<String, Float>, text: String) =
+    GifShot(gif.first, moving(text), Modifier.width(220.dp).aspectRatio(gif.second).semantics { contentDescription = "GIF" })
+
+/** It moves unless the player wants fewer animations; still until it is here. */
+@Composable
+internal fun MainActivity.GifShot(still: String, moving: String?, modifier: Modifier) {
+    val film by produceState<AnimatedImageDrawable?>(null, moving, calm) {
+        value = null
+        if (moving != null && !calm) value = withContext(Dispatchers.IO) {
+            try {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(WebText.bytes(social!!.media(moving), 8 shl 20)))) { d, info, _ ->
+                    // someone else sent it, so its size can be anything
+                    val most = maxOf(info.size.width, info.size.height)
+                    if (most > 480) d.setTargetSize(maxOf(1, info.size.width * 480 / most), maxOf(1, info.size.height * 480 / most))
+                } as? AnimatedImageDrawable
+            } catch (e: IOException) {
+                null
+            }
+        }
+    }
+    film?.let { f ->
+        AndroidView({ ImageView(it) }, modifier) { v ->
+            v.setImageDrawable(f)
+            f.start()
+        }
+    } ?: Shot(social!!.media(still), modifier)
+}
 
 /** At most about 2048 pixels wide, however big a picture the other side sent. */
 internal fun picture(data: ByteArray): Bitmap? {

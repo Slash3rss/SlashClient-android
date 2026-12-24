@@ -271,6 +271,19 @@ object Loaders {
         return JSONObject(profile.getJSONObject("versionInfo").toString()).put("libraries", all)
     }
 
+    /** The libraries the installer would download itself, with their places; those it brings along have no address. */
+    fun wanted(profile: JSONObject, version: JSONObject): List<GameFile> = listOf(profile, version).flatMap { it.optJSONArray("libraries")?.objects().orEmpty() }
+        .mapNotNull { it.optJSONObject("downloads")?.optJSONObject("artifact") }.filter { it.optString("url").startsWith("https://") && it.optString("sha1").isNotEmpty() }
+        .distinctBy { it.getString("path") }.map { GameFile("${it.getString("sha1")} ${it.optLong("size")} ${it.getString("path")} ${it.getString("url")}") }
+
+    /** Ours downloads many at once and keeps to the player's limit; the installer checks them and takes only what is still missing. */
+    private fun ahead(jar: File, profile: JSONObject, libraries: File) = try {
+        val version = JarFile(jar).use { j -> JSONObject(j.getInputStream(j.getEntry(profile.optString("json", "/version.json").removePrefix("/"))).use { String(it.readBytes()) }) }
+        Install.downloadAll(wanted(profile, version).map { it to File(libraries, it.path) }.filter { (f, to) -> !to.exists() || f.size > 0 && to.length() != f.size }) {}
+    } catch (e: IOException) {
+        android.util.Log.i("SlashClient", "libraries ahead: $e")
+    }
+
     /** Runs the loader's own installer. It takes Mojang's game, which is here already, and downloads the rest itself. */
     fun install(context: Context, p: Profile) {
         val files = context.filesDir
@@ -293,6 +306,7 @@ object Loaders {
             val jar = File(root, "installer.jar")
             Install.download(GameFile("$sha1 0 installer.jar $url"), jar) {}
             val (main, profile) = JarFile(jar).use { j -> j.manifest.mainAttributes.getValue("Main-Class") to JSONObject(j.getInputStream(j.getEntry("install_profile.json")).use { String(it.readBytes()) }) }
+            if (!profile.has("versionInfo")) ahead(jar, profile, libraries)
             val json1 = if (profile.has("versionInfo")) unpack(jar, profile, libraries) else {
                 val id = profile.getString("version")
                 val log = File(root, "log.txt")

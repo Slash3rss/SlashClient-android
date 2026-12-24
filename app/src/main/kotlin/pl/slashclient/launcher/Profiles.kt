@@ -26,7 +26,12 @@ data class Profile(
     val loaderVersion: String = "",
     /** The player's own options for Java, as they were typed (JavaArgs). */
     val java: String = "",
+    /** On NeoForge, Forge and Quilt: without our mod; Fabric has NO_HUD for that. */
+    val noHud: Boolean = false,
 ) {
+    /** Whether the player wants our mod in this game; Install.withHud knows if there is one for it. */
+    val hud get() = !plain && kind != NO_HUD && (loader == Loader.FABRIC || !noHud)
+
     /** The game itself, without Fabric and mods. */
     val plain get() = Mojang.plain(kind, version)
     val loader get() = Loader.of(kind)
@@ -75,7 +80,7 @@ object Profiles {
             j?.optString("account") ?: "", j?.optString("kind") ?: "", j?.optString("weak") ?: "", j?.optBoolean("shared") ?: false, j?.optBoolean("packs") ?: false,
             // it names a folder
             j?.optString("loaderVersion")?.takeIf(Regex("[\\w.+-]+")::matches) ?: "",
-            j?.optString("java") ?: "",
+            j?.optString("java") ?: "", j?.optBoolean("noHud") ?: false,
         )
     }
 
@@ -85,7 +90,7 @@ object Profiles {
         part.writeText(JSONObject().put("name", p.name).put("version", p.version).put("deleted", p.deleted).put("icon", p.icon).put("memory", p.memory)
             .put("account", p.account).put("kind", p.kind).put("weak", p.weak).put("shared", p.shared).put("packs", p.packs)
             .put("loaderVersion", p.loaderVersion)
-            .put("java", p.java)
+            .put("java", p.java).put("noHud", p.noHud)
             .toString())
         part.replace(File(p.dir, "profile.json"))
         return p
@@ -112,6 +117,12 @@ object Profiles {
         val off = if (now.plain) emptyList() else Mods.list(now).filter { it.on && !Mods.fits(it, now) }
         off.forEach { Mods.turn(it, false) }
         return now to off.map { it.name }
+    }
+
+    /** The same profile with our mod or without it; it comes or goes at the next start. */
+    fun toHud(p: Profile, on: Boolean): Profile {
+        File(p.dir, "installed").delete()
+        return save(p.copy(noHud = !on))
     }
 
     /** The same profile with another version of its loader; empty for the newest. */
