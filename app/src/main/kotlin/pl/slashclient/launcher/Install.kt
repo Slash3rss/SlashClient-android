@@ -256,21 +256,20 @@ object Install {
         val paths = list.groupBy({ it.substringBefore(' ') }, { it.substringAfter(' ') })
         to.parentFile!!.mkdirs()
         val part = File(to.path + ".part")
-        var left = paths.size
+        val found = HashMap<String, ByteArray>()
         ZipInputStream(parts.buffered()).use { zip ->
-            ZipOutputStream(part.outputStream().buffered()).use { out ->
-                out.setLevel(Deflater.BEST_SPEED)
-                while (left > 0) {
-                    val e = zip.nextEntry ?: throw IOException("parts of our mod missing: $left")
-                    val here = paths[e.name] ?: continue
-                    val bytes = zip.readBytes()
-                    for (path in here) {
-                        out.putNextEntry(ZipEntry(path))
-                        out.write(bytes)
-                        out.closeEntry()
-                    }
-                    left--
-                }
+            while (found.size < paths.size) {
+                val e = zip.nextEntry ?: throw IOException("parts of our mod missing: ${paths.size - found.size}")
+                if (e.name in paths) found[e.name] = zip.readBytes()
+            }
+        }
+        ZipOutputStream(part.outputStream().buffered()).use { out ->
+            out.setLevel(Deflater.BEST_SPEED)
+            // Java reads the manifest of a jar only from its start, and without it Forge leaves out a library our mod needs
+            for ((sha, path) in paths.flatMap { (sha, all) -> all.map { sha to it } }.sortedBy { it.second != "META-INF/MANIFEST.MF" }) {
+                out.putNextEntry(ZipEntry(path))
+                out.write(found.getValue(sha))
+                out.closeEntry()
             }
         }
         part.replace(to)

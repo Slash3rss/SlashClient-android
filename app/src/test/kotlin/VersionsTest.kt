@@ -132,6 +132,11 @@ class VersionsTest {
         val jar = folder.root.resolve("mods/slashclient-hud.jar")
         Install.putHud(ByteArrayInputStream(parts), listOf("3 fabric.mod.json", "1 assets/a b.png", "1 assets/copy.png"), jar)
         ZipFile(jar).use { z -> assertEquals(mapOf("fabric.mod.json" to "three", "assets/a b.png" to "one", "assets/copy.png" to "one"), z.entries().asSequence().associate { it.name to String(z.getInputStream(it).readBytes()) }) }
+        // Forge asks Java for the manifest the way that finds it only at the start
+        val forge = folder.root.resolve("mods/forge.jar")
+        val more = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> for ((n, t) in listOf("a" to "x", "m" to "Manifest-Version: 1.0\nMixinConfigs: ours.json\n")) { z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray()
+        Install.putHud(ByteArrayInputStream(more), listOf("a pack.mcmeta", "m META-INF/MANIFEST.MF"), forge)
+        assertEquals("ours.json", java.util.jar.JarInputStream(forge.inputStream()).use { it.manifest?.mainAttributes?.getValue("MixinConfigs") })
         // a part that is missing leaves the jar that was there
         assertThrows(IOException::class.java) { Install.putHud(ByteArrayInputStream(parts), listOf("9 x"), jar) }
         ZipFile(jar).use { assertEquals(3, it.size()) }
