@@ -29,7 +29,7 @@ object ModCheck {
     /** Runs Fabric's mods on Forge and NeoForge, with rules of its own. */
     private const val CONNECTOR = "connectormod"
 
-    fun of(p: Profile): List<Trouble> = check(File(p.dir, "mods").listFiles().orEmpty().filter { it.name.endsWith(".jar") && !Mods.ours(it.name) }.sortedBy { it.name }.mapNotNull(::read), p.loader, p.version)
+    fun of(p: Profile): List<Trouble> = check(File(p.dir, "mods").listFiles().orEmpty().filter { it.name.endsWith(".jar") && !Mods.ours(it.name) }.sortedBy { it.name }.mapNotNull(::read), p.loader, p.version, Mods.list(p).filter { !it.on }.map { it.id }.toSet())
 
     // ---- reading
 
@@ -126,7 +126,7 @@ object ModCheck {
 
     // ---- the check
 
-    fun check(mods: List<Meta>, loader: Loader, game: String): List<Trouble> {
+    fun check(mods: List<Meta>, loader: Loader, game: String, off: Set<String> = emptySet()): List<Trouble> {
         val out = mutableListOf<Trouble>()
         val connector = loader.installer && mods.any { CONNECTOR in it.versions }
         val reads = when (loader) { Loader.QUILT -> listOf(Loader.QUILT, Loader.FABRIC); Loader.NEOFORGE -> listOf(Loader.NEOFORGE, Loader.FORGE); else -> listOf(loader) }
@@ -148,7 +148,7 @@ object ModCheck {
                 }
                 if (builtIn(n)) continue
                 val have = versions[n.id] ?: versions[n.id.replace('-', '_')].takeIf { connector }
-                if (have == null) out += Trouble(t("${m.name} potrzebuje moda „${n.id}”, którego brakuje.", "${m.name} needs the mod “${n.id}”, which is missing."), true, n.id)
+                if (have == null) out += Trouble(if (n.id in off) t("${m.name} potrzebuje moda „${n.id}”, który jest wyłączony.", "${m.name} needs the mod “${n.id}”, which is switched off.") else t("${m.name} potrzebuje moda „${n.id}”, którego brakuje.", "${m.name} needs the mod “${n.id}”, which is missing."), true, n.id)
                 else if (have.isNotEmpty() && fits(have, n) == false) out += Trouble(t("${m.name} potrzebuje „${names[n.id] ?: n.id}” w wersji $wants, a jest $have.", "${m.name} needs “${names[n.id] ?: n.id}” in version $wants, and there is $have."), false)
             }
             for (n in m.breaks.filter { it.loader == by && it.id !in builtIn && it.id !in m.versions }) {
@@ -231,10 +231,17 @@ object ModCheck {
 
     // ---- adding what is missing
 
-    private val aliases = mapOf("cloth_config" to "cloth-config", "architectury" to "architectury-api")
+    private val aliases = mapOf(
+        "cloth_config" to "cloth-config", "architectury" to "architectury-api", "yet_another_config_lib_v3" to "yacl", "puzzleslib" to "puzzles-lib", "forgeconfigapiport" to "forge-config-api-port", "owo" to "owo-lib",
+        "cardinal-components-base" to "cardinal-components-api", "resourcefullib" to "resourceful-lib", "resourcefulconfig" to "resourceful-config", "bookshelf" to "bookshelf-lib",
+    )
 
-    /** Looks for mods by their ids and adds those it finds; returns the ids it did not find. */
+    /** Switches on what the player has, looks for the other mods by their ids and adds those it finds; returns the ids it did not find. */
     fun add(cache: File, p: Profile, ids: List<String>): List<String> = ids.filterNot { id ->
+        Mods.list(p).firstOrNull { !it.on && it.id == id }?.let {
+            Mods.turn(it, true)
+            return@filterNot true
+        }
         val names = listOfNotNull(aliases[id], id, id.replace('_', '-')).distinct().filter(Regex("[\\w-]+")::matches)
         val project = names.firstNotNullOfOrNull { name ->
             try { Mods.versions(name, Kind.MODS, listOf(p.version), Kind.MODS.loaders(p)).firstOrNull()?.getString("project_id") } catch (e: IOException) { null }

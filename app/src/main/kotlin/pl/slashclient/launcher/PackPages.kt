@@ -158,10 +158,10 @@ internal fun MainActivity.CheckMods(p: Profile, round: Int, refresh: () -> Unit)
         else Heading(Icon.BUG, t("Z tym gra może nie ruszyć", "The game may not start with these"))
         for (x in list) Text("• " + x.text, color = if (x.stops) Bad else Gold, fontSize = 14.sp)
         val missing = list.map { it.missing }.filter { it.isNotEmpty() }
-        if (missing.isNotEmpty()) Primary(if (working) t("Szukam…", "Searching…") else t("Dodaj brakujące (${missing.size})", "Add the missing ones (${missing.size})"), Modifier.fillMaxWidth()) {
+        if (missing.isNotEmpty()) Primary(if (working) t("Szukam…", "Searching…") else t("Dodaj i włącz brakujące (${missing.size})", "Add and switch on what is missing (${missing.size})"), Modifier.fillMaxWidth()) {
             work(null, after = refresh) {
                 val left = ModCheck.add(cacheDir, p, missing)
-                message = if (left.isEmpty()) t("Dodano brakujące mody.", "The missing mods were added.") else t("Tych nie udało się znaleźć: ", "These could not be found: ") + left.joinToString()
+                message = if (left.isEmpty()) t("Brakujące mody są już w profilu i włączone.", "The missing mods are in the profile now, switched on.") else t("Tych nie udało się znaleźć: ", "These could not be found: ") + left.joinToString()
             }
         }
     }

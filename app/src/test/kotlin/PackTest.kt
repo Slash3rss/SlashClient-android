@@ -150,6 +150,11 @@ class PackTest {
         assertEquals(listOf("brak"), all.map { it.missing }.filter { it.isNotEmpty() })
         assertEquals(all.joinToString("\n") { it.text }, 6, all.size)
         assertEquals(1, all.count { !it.stops })
+
+        // one that is only switched off needs no internet
+        put("brak.jar.disabled", jar("brak"))
+        assertEquals(emptyList<String>(), ModCheck.add(files, p, ModCheck.of(p).map { it.missing }.filter { it.isNotEmpty() }))
+        assertTrue(File(dir, "brak.jar").exists())
     }
 
     @Test
