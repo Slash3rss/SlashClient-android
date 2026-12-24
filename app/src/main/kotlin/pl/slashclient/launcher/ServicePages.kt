@@ -57,12 +57,12 @@ private fun Small(text: String, color: Color, onClick: () -> Unit) =
 internal fun MainActivity.AddAccounts() {
     var nick by remember { mutableStateOf("") }
     Card {
-        Heading(Icon.USER, t("Konto Microsoft", "Microsoft account"))
+        Heading(Icon.MICROSOFT, t("Konto Microsoft", "Microsoft account"))
         Text(t("Oficjalne logowanie. Pozwala grać na serwerach premium.", "The official sign-in. Lets you play on premium servers."), color = Muted, fontSize = 13.sp)
         Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft"), Modifier.fillMaxWidth()) { signIn() }
     }
     Card {
-        Heading(Icon.USER, t("Konto offline", "Offline account"))
+        Heading(Icon.OFFLINE, t("Konto offline", "Offline account"))
         Text(t("Tylko nick. Działa w trybie jednego gracza i na serwerach offline.", "Only a nick. Works in singleplayer and on offline servers."), color = Muted, fontSize = 13.sp)
         Field(nick, "Nick") { nick = it.take(16) }
         Primary(t("Dodaj", "Add"), Modifier.fillMaxWidth()) {
@@ -172,7 +172,7 @@ internal fun MainActivity.ConsolePage() = Column(Modifier.widthIn(max = 720.dp).
     cause?.let { Card { Text(t("Dlaczego gra się zamknęła", "Why the game closed"), fontWeight = FontWeight.Bold); Text(it, color = Muted) } }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Field(query, t("Szukaj w logu", "Search the log"), Modifier.weight(1f)) { query = it }
-        Tool(Icon.UNDO, t("Wczytaj ponownie", "Load again")) { round++ }
+        Tool(Icon.REFRESH, t("Wczytaj ponownie", "Load again")) { round++ }
         Tool(Icon.SHARE, t("Udostępnij log", "Share the log"), look.light) { shareLog() }
     }
     Text(

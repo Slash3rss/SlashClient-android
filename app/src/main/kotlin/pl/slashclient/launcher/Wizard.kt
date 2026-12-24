@@ -321,13 +321,13 @@ internal fun MainActivity.MoreOptions(p: Profile, versions: List<String>, change
     Text(t("Wspólne dla wszystkich profili, w których to włączysz.", "Common to all profiles where you switch it on."), color = Muted, fontSize = 13.sp)
     if (!p.plain) {
         val left by produceState(0, round, p) { value = withContext(Dispatchers.IO) { Mods.missingFaster(p).size } }
-        if (left > 0) Item(Icon.FPS, t("Dodaj mody wydajności", "Add mods that make it faster"), t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
+        if (left > 0) Item(Icon.FAST, t("Dodaj mody wydajności", "Add mods that make it faster"), t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
             work(t("Mody wydajności dodane.", "The mods were added."), after = { round++ }) { Mods.installFaster(cacheDir, p) }
         }
     }
     var moving by remember { mutableStateOf(false) }
     if (moving) MoveTo(p, versions, { moving = false }, change)
-    else Item(Icon.UPDATE, t("Zmień wersję gry", "Change the game's version"), t("Światy i mody zostają, a mody dostaną pasujące wersje", "Worlds and mods stay, and the mods get versions that fit")) { moving = true }
+    else Item(Icon.MOVE, t("Zmień wersję gry", "Change the game's version"), t("Światy i mody zostają, a mody dostaną pasujące wersje", "Worlds and mods stay, and the mods get versions that fit")) { moving = true }
     CopiesOfMods(p, change)
     GameFiles(p)
 }
@@ -338,7 +338,7 @@ private fun MainActivity.MoveTo(p: Profile, versions: List<String>, close: () ->
     var move by remember(to) { mutableStateOf<Move?>(null) }
     val worlds by produceState(0) { value = withContext(Dispatchers.IO) { File(p.dir, "saves").listFiles { f -> File(f, "level.dat").exists() }.orEmpty().size } }
     var copy by remember { mutableStateOf(true) }
-    Heading(Icon.UPDATE, t("Zmień wersję gry", "Change the game's version"))
+    Heading(Icon.MOVE, t("Zmień wersję gry", "Change the game's version"))
     Versions(versions, to) { to = it }
     if (worlds > 0) {
         Toggle(t("Najpierw zrób kopie światów ($worlds)", "First make copies of the worlds ($worlds)"), copy) { copy = it }

@@ -82,7 +82,7 @@ internal fun MainActivity.WorldsPage() = Page(t("Światy", "Worlds")) {
     if (worlds.isNotEmpty()) Card {
         for (w in worlds) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(w.name, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Tool(Icon.FPS, t("Benchmark w tym świecie: ${w.name}", "Benchmark in this world: ${w.name}"), look.light) { benchmark(true, w.name) }
+            Tool(Icon.BENCHMARK, t("Benchmark w tym świecie: ${w.name}", "Benchmark in this world: ${w.name}"), look.light) { benchmark(true, w.name) }
             Tool(Icon.BACKUP, t("Zrób kopię w telefonie: ${w.name}", "Make a copy on the phone: ${w.name}"), look.light) { work(t("Kopia świata „${w.name}” jest gotowa.", "The copy of “${w.name}” is ready."), after = again) { Worlds.backup(profile, w) } }
             Tool(Icon.EXPORT, t("Zapisz do pliku: ${w.name}", "Save to a file: ${w.name}")) { saved = w; save.launch("${w.name}.zip") }
         }

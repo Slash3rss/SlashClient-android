@@ -387,7 +387,7 @@ internal fun MainActivity.BenchmarkPage() = Page("Benchmark") {
     val results by produceState(emptyList<JSONObject>()) { value = withContext(Dispatchers.IO) { Benchmark.results(this@BenchmarkPage) } }
     val mods by produceState<Set<String>?>(null, profile.dir) { value = withContext(Dispatchers.IO) { Mods.list(profile).filter { it.on }.map { it.id }.toSet() } }
     Card {
-        Heading(Icon.FPS, t("Sprawdź, ile FPS wyciąga telefon", "See how many FPS the phone reaches"))
+        Heading(Icon.BENCHMARK, t("Sprawdź, ile FPS wyciąga telefon", "See how many FPS the phone reaches"))
         Text(
             t(
                 "Pełny benchmark jest taki sam jak na komputerze: kamera przelatuje przez las, panoramę, wioskę, wodę, stworzenia, cząsteczki i noc, a każda scena ma swój wynik. Pierwszy raz trwa dłużej, bo gra tworzy świat. Nie dotykaj ekranu; przycisk Wstecz przerywa. Limit FPS wyłącza się tylko na czas testu.",

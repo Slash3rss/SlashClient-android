@@ -40,7 +40,7 @@ internal fun MainActivity.CommunityLink(text: String) {
     val c = found.value ?: return Note(found.trouble ?: t("Wczytuję…", "Loading…"))
     val mine = now.list.find { it.id == c.id }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Emblem(c.logo, Icon.COMMUNITY)
+        Emblem(c.logo, Icon.GROUP)
         Names(c.name, people(c.members) + if (c.public) "" else t(" · prywatna", " · private"))
     }
     if (c.description.isNotEmpty()) Note(c.description.take(200))

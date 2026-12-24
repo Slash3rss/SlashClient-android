@@ -191,7 +191,7 @@ private fun MainActivity.MinecraftNews(state: LazyListState, chips: @Composable 
     Rows(if (screen == MainActivity.Screen.WIKI) "Wiki" else t("Nowości", "News"), state) {
         item { chips() }
         item { Chips(listOf(0 to t("Wszystkie", "All"), 1 to t("Wydania", "Releases"), 2 to t("Testowe", "Snapshots")), kind) { kind = it } }
-        if (trouble) item { Item(Icon.UNDO, t("Spróbuj jeszcze raz", "Try again"), offline) { round++ } }
+        if (trouble) item { Item(Icon.REFRESH, t("Spróbuj jeszcze raz", "Try again"), offline) { round++ } }
         else if (all == null) item { Text(t("Wczytuję…", "Loading…"), color = Muted) }
         items(all.orEmpty().filter { kind == 0 || it.release == (kind == 1) }) { s ->
             Row(
@@ -212,7 +212,7 @@ private fun MainActivity.MinecraftNews(state: LazyListState, chips: @Composable 
 private fun MainActivity.OurNews(state: LazyListState, chips: @Composable () -> Unit, list: Pair<List<Release>, Boolean>?, again: () -> Unit, more: (Pair<List<Release>, Boolean>) -> Unit, open: (Reading) -> Unit) = Rows(if (screen == MainActivity.Screen.WIKI) "Wiki" else t("Nowości", "News"), state) {
     item { chips() }
     item { Text(t("Zmiany w launcherze na komputer i w modzie SlashClient.", "Changes in the launcher for computers and in the SlashClient mod."), color = Muted, fontSize = 13.sp) }
-    if (list == null) item { Item(Icon.UNDO, t("Spróbuj jeszcze raz", "Try again"), t("Wczytuję… Jeśli to trwa długo, sprawdź internet.", "Loading… If it takes long, check your connection.")) { again() } }
+    if (list == null) item { Item(Icon.REFRESH, t("Spróbuj jeszcze raz", "Try again"), t("Wczytuję… Jeśli to trwa długo, sprawdź internet.", "Loading… If it takes long, check your connection.")) { again() } }
     items(list?.first.orEmpty()) { r ->
         Column(
             Modifier.fillMaxWidth().glass().clickable(role = Role.Button) {
@@ -255,7 +255,7 @@ private fun MainActivity.WikiList(wiki: Wiki, state: LazyListState, chips: @Comp
                 Field(query, t("Szukaj w wiki", "Search the wiki")) { ask(it) }
                 val from = when (wiki) { Wiki.POLISH -> "minecraft.fandom.com/pl"; Wiki.ENGLISH -> "minecraft.wiki"; else -> null }
                 if (from != null) Text(t("Treści z $from, licencja CC BY-NC-SA 3.0.", "Content from $from, licence CC BY-NC-SA 3.0."), color = Muted, fontSize = 12.sp)
-                if (trouble) Item(Icon.UNDO, t("Spróbuj jeszcze raz", "Try again"), offline) { round++ }
+                if (trouble) Item(Icon.REFRESH, t("Spróbuj jeszcze raz", "Try again"), offline) { round++ }
                 else if (list == null) Text(t("Wczytuję…", "Loading…"), color = Muted)
                 else if (list!!.all { it.second.isEmpty() }) Text(if (wiki == Wiki.SKYUP && query.trim().length < 3) t("Wpisz co najmniej 3 litery.", "Type at least 3 letters.") else t("Nic nie znaleziono.", "Nothing found."), color = Muted)
             }
@@ -312,7 +312,7 @@ private fun MainActivity.ReadingPage(r: Reading, article: (String, String?) -> U
     }
     Rows(page?.title ?: r.title, r.place) {
         item {
-            r.trouble?.let { Item(Icon.UNDO, t("Spróbuj jeszcze raz", "Try again"), it) { round++ } } ?: if (page == null) Text(t("Wczytuję…", "Loading…"), color = Muted) else Row {
+            r.trouble?.let { Item(Icon.REFRESH, t("Spróbuj jeszcze raz", "Try again"), it) { round++ } } ?: if (page == null) Text(t("Wczytuję…", "Loading…"), color = Muted) else Row {
                 val heads = page.blocks.withIndex().filter { (_, b) -> b is Article.Head && b.level <= 3 }
                 if (heads.size > 2) Box {
                     Tool(Icon.LIST, t("Spis treści", "Contents"), look.light) { contents = true }

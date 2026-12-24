@@ -228,7 +228,7 @@ private fun MainActivity.Invites(r: JSONObject, read: () -> Unit) {
     else if (r.optBoolean("canRedeem")) Card {
         val offered = r.optJSONObject("suggested")
         var typed by remember { mutableStateOf(offered?.optString("code").orEmpty()) }
-        Heading(Icon.GIFT, t("Masz kod od znajomego?", "Got a code from a friend?"))
+        Heading(Icon.CODE, t("Masz kod od znajomego?", "Got a code from a friend?"))
         if (offered != null) Note(t("Zaprasza Cię ${offered.optString("name")}.", "${offered.optString("name")} invites you."))
         Note(t("Możesz wpisać jeden kod", "You can enter one code") + (if (r.isNull("redeemUntil")) "." else t(", do ", ", until ") + day(r.optLong("redeemUntil")) + "."))
         Field(typed, t("Kod znajomego", "Friend's code")) { typed = it.take(200) }
@@ -241,9 +241,9 @@ private fun MainActivity.Invites(r: JSONObject, read: () -> Unit) {
     }
     val rewards = r.list("rewards")
     if (rewards.isNotEmpty()) Card {
-        Heading(Icon.CAPE, t("Nagrody za zaproszenia", "Rewards for invites"))
+        Heading(Icon.GIFT, t("Nagrody za zaproszenia", "Rewards for invites"))
         for (w in rewards) Goal(
-            Icon.CAPE, t("Zaproszeni: ${w.optInt("count")}", "Invited: ${w.optInt("count")}"), if (w.isNull("itemName")) "" else w.optString("itemName"), w.optInt("sparks"), w.optBoolean("reached"),
+            Icon.GIFT, t("Zaproszeni: ${w.optInt("count")}", "Invited: ${w.optInt("count")}"), if (w.isNull("itemName")) "" else w.optString("itemName"), w.optInt("sparks"), w.optBoolean("reached"),
             r.optInt("counted") / w.optInt("count").coerceAtLeast(1).toFloat(),
         )
     }

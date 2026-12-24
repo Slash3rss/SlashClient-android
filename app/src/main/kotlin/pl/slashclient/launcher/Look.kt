@@ -52,6 +52,8 @@ val GlassEdge = Color.White.copy(alpha = .07f)
 val Well = Color.Black.copy(alpha = .2f)
 val Outfit = FontFamily(Font(R.font.outfit_medium, FontWeight.Medium), Font(R.font.outfit_bold, FontWeight.Bold))
 private val IconFont = FontFamily(Font(R.font.icons))
+// only the two logos used, cut out of Font Awesome Brands
+private val BrandFont = FontFamily(Font(R.font.brands))
 
 /** Font Awesome's signs, the same as on a PC. */
 object Icon {
@@ -69,7 +71,7 @@ object Icon {
     const val LICENCES = "\uf24e"
     const val SIGN_OUT = "\uf2f5"
     const val FPS = "\uf0e4"
-    const val SCREEN = "\uf26c"
+    const val SCREEN = "\ue163"
     const val MEMORY = "\uf538"
     const val LOOK = "\uf245"
     const val SHADER = "\uf185"
@@ -85,15 +87,15 @@ object Icon {
     const val UNDO = "\uf2ea"
     const val EDIT = "\uf304"
     const val DONE = "\uf00c"
-    const val UPDATE = "\uf021"
+    const val UPDATE = "\uf0aa"
     const val BACKUP = "\uf187"
     const val GALLERY = "\uf302"
-    const val STATS = "\uf080"
+    const val STATS = "\ue473"
     const val CONSOLE = "\uf120"
     const val STORAGE = "\uf0a0"
     const val IMAGE = "\uf03e"
     const val COPY = "\uf0c5"
-    const val CAPE = "\uf6fa"
+    const val CAPE = "\uf024"
     const val SERVERS = "\uf233"
     const val NEWS = "\uf1ea"
     const val READ = "\uf518"
@@ -112,7 +114,7 @@ object Icon {
     const val SEND = "\uf1d8"
     const val PICTURE = "\uf03e"
     const val KEY = "\uf084"
-    const val SHOP = "\uf290"
+    const val SHOP = "\uf54e"
     const val TROPHY = "\uf091"
     const val CLOUD = "\uf0c2"
     const val GIFT = "\uf06b"
@@ -124,7 +126,6 @@ object Icon {
     const val GIF = "\uf118"
     const val PIN = "\uf08d"
     const val REPLY = "\uf3e5"
-    const val COMMUNITY = "\ue537"
     const val NOTICE = "\uf0a1"
     const val LINK = "\uf0c1"
     const val UP = "\uf077"
@@ -134,11 +135,28 @@ object Icon {
     const val FILE = "\uf15c"
     const val KEYBOARD = "\uf11c"
     const val PASTE = "\uf0ea"
+    const val CHANNEL = "#"
+    const val REFRESH = "\uf2f1"
+    const val RISE = "\uf062"
+    const val BENCHMARK = "\uf625"
+    const val FAST = "\uf0e7"
+    const val MOVE = "\uf362"
+    const val VERSIONS = "\uf126"
+    const val KICK = "\uf503"
+    const val CODE = "\uf145"
+    const val CONFIGS = "\uf31c"
+    const val CLONE = "\uf24d"
+    const val LANGUAGE = "\uf1ab"
+    const val OFFLINE = "\uf21b"
+    const val GUIDE = "\ue2ca"
+    const val HEAT = "\uf2c9"
+    const val MICROSOFT = "\uf3ca"
+    const val DISCORD = "\uf392"
 }
 
 @Composable
 fun Icon(sign: String, color: Color = Faint, size: TextUnit = 16.sp, modifier: Modifier = Modifier) =
-    Text(sign, modifier.clearAndSetSemantics {}, color = color, fontFamily = IconFont, fontSize = size)
+    Text(sign, modifier.clearAndSetSemantics {}, color = color, fontFamily = if (sign == Icon.MICROSOFT || sign == Icon.DISCORD) BrandFont else IconFont, fontSize = size)
 
 /** Colours of the time of year; the days are the same as in season.ts on a PC. */
 enum class Look(

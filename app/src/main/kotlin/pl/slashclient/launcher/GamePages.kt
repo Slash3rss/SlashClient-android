@@ -130,7 +130,7 @@ internal fun MainActivity.IconShelf(p: Profile, change: (Profile) -> Unit) {
 internal fun MainActivity.GameFiles(p: Profile) {
     fun go(to: MainActivity.Screen) { edited = p; screen = to }
     if (Keybinds.readable(p.version)) Item(Icon.KEYBOARD, t("Konflikty klawiszy", "Key conflicts"), t("Dwie czynności na jednym klawiszu, np. po dodaniu moda", "Two actions on one key, such as after adding a mod")) { go(MainActivity.Screen.KEYS) }
-    Item(Icon.FILE, t("Pliki ustawień modów", "Files of mod settings"), t("Edycja folderu config, z kopią poprzedniej wersji", "Edit the config folder, with a copy of the version before")) { go(MainActivity.Screen.CONFIGS) }
+    Item(Icon.CONFIGS, t("Pliki ustawień modów", "Files of mod settings"), t("Edycja folderu config, z kopią poprzedniej wersji", "Edit the config folder, with a copy of the version before")) { go(MainActivity.Screen.CONFIGS) }
     if (p.plain || p.kind == Profile.NO_HUD) return
     Item(Icon.COPY, t("Kopiuj kod HUD-u", "Copy the HUD code"), t("Dla znajomego, do innego profilu albo na komputer", "For a friend, another profile or a PC")) {
         var code = ""

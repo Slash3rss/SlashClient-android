@@ -224,7 +224,7 @@ internal fun MainActivity.UpdateSettings(s: Settings) {
         Note(t("Masz wersję ${BuildConfig.VERSION_NAME}. Bez Wi-Fi launcher tylko daje znać, że jest nowsza.", "You have version ${BuildConfig.VERSION_NAME}. Without Wi-Fi the launcher only says that there is a newer one."))
         Toggle(t("Pobieraj same", "Download on their own"), auto) { auto = it; s.updates = it }
     }
-    Item(Icon.SEARCH, t("Sprawdź aktualizacje", "Check for updates"), t("Nowsza pojawi się na stronie głównej", "A newer one shows on the start page")) {
+    Item(Icon.REFRESH, t("Sprawdź aktualizacje", "Check for updates"), t("Nowsza pojawi się na stronie głównej", "A newer one shows on the start page")) {
         var found: Boolean? = null // stays so when the check fails, which says so itself
         work(null, always = true, after = { if (found == true) screen = MainActivity.Screen.HOME else if (found == false) message = t("Masz najnowszą wersję.", "You have the newest version.") }) {
             found = Updates.check(this, true)

@@ -135,7 +135,7 @@ internal fun MainActivity.ServersPage() {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Field(query, t("Nazwa albo adres", "Name or address"), Modifier.weight(1f)) { query = it }
-                    Tool(Icon.UNDO, t("Odśwież", "Refresh")) { Lives.all.clear(); round++ }
+                    Tool(Icon.REFRESH, t("Odśwież", "Refresh")) { Lives.all.clear(); round++ }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Pick(t("Tryb", "Mode"), mode.ifEmpty { any }, Modifier.weight(1f), listOf(any to { mode = "" }) + modes.map { m -> m to { mode = m } })
@@ -237,7 +237,7 @@ private fun MainActivity.ServerPage(first: Server) {
         }
         VoteItem(first, s.votes, site)
         s.website?.let { url -> Item(Icon.WEB, t("Strona serwera", "The server's website"), url) { open(url) } }
-        s.discord?.let { url -> Item(Icon.CHAT, "Discord", url) { open(url) } }
+        s.discord?.let { url -> Item(Icon.DISCORD, "Discord", url) { open(url) } }
         Card {
             Heading(Icon.SERVERS, t("O serwerze", "About the server"))
             if (s.description.isNotBlank()) Text(s.description)

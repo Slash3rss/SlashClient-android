@@ -65,7 +65,7 @@ private fun Community.line() = listOfNotNull(if (tag.isEmpty()) null else "#$tag
 private fun MainActivity.CommunityRow(c: Community, line: String = c.line(), onClick: (() -> Unit)? = null, tools: @Composable () -> Unit = {}) = Row(
     Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }.padding(vertical = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
 ) {
-    Emblem(c.logo, Icon.COMMUNITY)
+    Emblem(c.logo, Icon.GROUP)
     Names(c.name, line)
     tools()
 }

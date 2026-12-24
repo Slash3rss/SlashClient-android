@@ -319,7 +319,7 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
     JavaOptions(p, change)
     MoreOptions(p, versions, change)
     Toggle(if (weight > 0) t("Kopia i plik razem ze światami (${weight shr 20} MB)", "Copy and file with the worlds (${weight shr 20} MB)") else t("Kopia i plik razem ze światami", "Copy and file with the worlds"), worlds) { worlds = it }
-    Item(Icon.COPY, t("Zrób kopię profilu", "Make a copy of the profile"), t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
+    Item(Icon.CLONE, t("Zrób kopię profilu", "Make a copy of the profile"), t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
         work(t("Kopia profilu gotowa.", "The copy is ready."), after = refresh) { Profiles.duplicate(filesDir, versions, p, worlds) }
     }
     Item(Icon.EXPORT, t("Zapisz profil do pliku", "Save the profile to a file"), t("Dla znajomego, na drugi telefon albo do launchera na komputerze", "For a friend, another phone or the launcher on a PC")) {
@@ -507,7 +507,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         }
         if (due.isNotEmpty()) Primary(t("Aktualizuj wszystkie (${due.size})", "Update all (${due.size})"), Modifier.fillMaxWidth()) { update(due) }
         else if (updates != null) Text(t("Wszystko, co launcher zna, masz w najnowszej wersji.", "Everything the launcher knows is up to date."), color = Muted, fontSize = 13.sp)
-        else Item(Icon.UPDATE, t("Sprawdź aktualizacje", "Check for updates"), t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) { work(null) { updates = Mods.updates(place!!, kind) } }
+        else Item(Icon.REFRESH, t("Sprawdź aktualizacje", "Check for updates"), t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) { work(null) { updates = Mods.updates(place!!, kind) } }
         if (working) Text(t("Chwila…", "One moment…"), color = look.light)
     }
     if (installed && kind == Kind.MODS && mods.isNotEmpty() && !profile.plain) CheckMods(profile, round) { round++ }
@@ -552,7 +552,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                 if (who.isNotEmpty()) Text(t("Używają: ", "Used by: ") + who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (place == null) return@Row
-            if (!working) Tool(Icon.LIST, t("Wybierz wersję: ${f.title}", "Choose a version: ${f.title}")) { choosing = f }
+            if (!working) Tool(Icon.VERSIONS, t("Wybierz wersję: ${f.title}", "Choose a version: ${f.title}")) { choosing = f }
             if (f.project in added) Icon(Icon.DONE, look.light)
             else Tool(Icon.ADD, t("Dodaj: ${f.title}", "Add: ${f.title}"), look.light) { add(f) }
         }
@@ -707,7 +707,7 @@ private fun MainActivity.SkinOf(who: Account?) {
         }
     }
     if (kept.isNotEmpty()) Card {
-        Heading(Icon.UNDO, t("Twoje skiny", "Your skins"))
+        Heading(Icon.SKIN, t("Twoje skiny", "Your skins"))
         for (k in kept) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = t("Pokaż", "Show")) { picked = k.skin; pickedName = null }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {

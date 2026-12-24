@@ -51,7 +51,7 @@ private fun MainActivity.AboutPage(c: Community) = Page(c.name) {
     var sure by remember { mutableStateOf<Sure?>(null) }
     Card {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Emblem(c.logo, Icon.COMMUNITY)
+            Emblem(c.logo, Icon.GROUP)
             Names(if (c.tag.isEmpty()) c.name else "#${c.tag}", "${roleName(c.role)} · ${people(c.members)}")
         }
         if (c.description.isNotEmpty()) Text(linked(c.description))
@@ -257,7 +257,7 @@ private fun life(minutes: Int) = if (minutes == 0) t("bez terminu", "for good") 
 @Composable
 private fun MainActivity.SlowMode(c: Community, channel: String, go: (String) -> Unit) = Page(t("Tryb powolny", "Slow mode")) {
     val ch = c.channels.find { it.id == channel } ?: return@Page
-    Choice(Icon.CHAT, ch.name, t("Co ile każdy członek może napisać na tym kanale. Moderatorów to nie dotyczy.", "How often each member can write in this channel. Moderators are not held."), listOf(0, 5, 10, 30, 60, 300, 900, 3600).map { it to if (it == 0) t("Wyłączony", "Off") else wait(it) }, ch.slowMode) { v ->
+    Choice(Icon.CHANNEL, ch.name, t("Co ile każdy członek może napisać na tym kanale. Moderatorów to nie dotyczy.", "How often each member can write in this channel. Moderators are not held."), listOf(0, 5, 10, 30, 60, 300, 900, 3600).map { it to if (it == 0) t("Wyłączony", "Off") else wait(it) }, ch.slowMode) { v ->
         talk { it.communities.act("POST", "/${c.id}/channels/$channel/slowmode", JSONObject().put("seconds", v)); go("") }
     }
 }
@@ -310,9 +310,9 @@ private fun MainActivity.Channels(c: Community) = Page(t("Kanały", "Channels"))
         list.forEachIndexed { i, j ->
             val ch = Channel(j)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (ch.kind == "announcements") Icon.NOTICE else if (ch.closed) Icon.LOCK else Icon.CHAT, look.light)
+                Icon(if (ch.kind == "announcements") Icon.NOTICE else if (ch.closed) Icon.LOCK else Icon.CHANNEL, look.light)
                 Text(ch.name, Modifier.weight(1f).padding(start = 8.dp), fontWeight = FontWeight.Bold)
-                if (i > 0) Tool(Icon.UP, t("Wyżej: ${ch.name}", "Move up: ${ch.name}")) { talk(after = { all.again() }) { it.communities.act("POST", "/${c.id}/channels/order", now.optJSONArray("channels").up(i)) } }
+                if (i > 0) Tool(Icon.RISE, t("Wyżej: ${ch.name}", "Move up: ${ch.name}")) { talk(after = { all.again() }) { it.communities.act("POST", "/${c.id}/channels/order", now.optJSONArray("channels").up(i)) } }
                 Tool(Icon.EDIT, t("Zmień: ${ch.name}", "Change: ${ch.name}")) { open = j }
                 if (ch.kind == "custom") Tool(Icon.DELETE, t("Usuń: ${ch.name}", "Delete: ${ch.name}")) {
                     sure = Sure(t("Usunąć kanał „${ch.name}”?", "Delete the channel “${ch.name}”?"), t("Znikną wszystkie jego wiadomości. Tego nie da się cofnąć.", "All its messages disappear. This cannot be undone."), t("Usuń", "Delete")) { talk(after = { all.again() }) { it.communities.act("DELETE", "/${c.id}/channels/${ch.id}") } }
@@ -389,7 +389,7 @@ private fun MainActivity.Roles(c: Community) = Page(t("Role", "Roles")) {
                     Note(people(r.optInt("members")))
                 }
                 if (!r.optBoolean("manage")) return@Row
-                if (i > 0 && rank(c.role) >= 2) Tool(Icon.UP, t("Wyżej: $name", "Move up: $name")) { talk(after = { all.again() }) { it.communities.act("POST", "/${c.id}/roles/order", now.optJSONArray("roles").up(i)) } }
+                if (i > 0 && rank(c.role) >= 2) Tool(Icon.RISE, t("Wyżej: $name", "Move up: $name")) { talk(after = { all.again() }) { it.communities.act("POST", "/${c.id}/roles/order", now.optJSONArray("roles").up(i)) } }
                 Tool(Icon.EDIT, t("Zmień: $name", "Change: $name")) { open = r }
                 Tool(Icon.DELETE, t("Usuń: $name", "Delete: $name")) {
                     sure = Sure(t("Usunąć rolę „$name”?", "Delete the role “$name”?"), t("Straci ją każdy, kto ją ma.", "Everyone who has it loses it."), t("Usuń", "Delete")) { talk(after = { all.again() }) { it.communities.act("DELETE", "/${c.id}/roles/${r.optString("id")}") } }

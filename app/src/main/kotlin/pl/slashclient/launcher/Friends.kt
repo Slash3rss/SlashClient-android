@@ -294,7 +294,7 @@ internal fun MainActivity.FriendsPage() = Page(t("Znajomi", "Friends")) {
             }
         } else if (state.newGroups && state.friends.isNotEmpty()) TextButton({ grouping = true }) { Text(t("Nowa grupa", "New group")) }
     }
-    communities?.let { c -> Item(Icon.COMMUNITY, t("Społeczności", "Communities") + (state.badges["communities"]?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), c.list.joinToString { it.name }.ifEmpty { t("Duże czaty na wspólny temat", "Big chats about one thing") }) { screen = MainActivity.Screen.COMMUNITIES } }
+    communities?.let { c -> Item(Icon.GROUP, t("Społeczności", "Communities") + (state.badges["communities"]?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), c.list.joinToString { it.name }.ifEmpty { t("Duże czaty na wspólny temat", "Big chats about one thing") }) { screen = MainActivity.Screen.COMMUNITIES } }
     clans?.let { c -> Item(Icon.CLAN, t("Klan", "Clan") + if (c.invites.isEmpty()) "" else " (${c.invites.size})", c.clan?.let { "[${it.tag}] ${it.name}" } ?: t("Załóż klan albo przyjmij zaproszenie", "Start a clan or accept an invitation")) { screen = MainActivity.Screen.CLAN } }
     val invites = answerTo(state.rewards) { s.call("GET", "/v1/referrals") }
     if (invites.value?.optBoolean("enabled") == true) Item(Icon.GIFT, t("Poleć SlashClient", "Recommend SlashClient"), t("Twój kod i link; gdy znajomy pogra, oboje dostaniecie Iskry", "Your code and link; once a friend has played, you both get Sparks")) { straight(MainActivity.Screen.REWARDS) }
@@ -612,7 +612,7 @@ private fun MainActivity.GroupCard(state: SocialState, g: Group) = Column(Modifi
     Card {
         Heading(Icon.GROUP, t("W tej grupie", "In this group"))
         for (p in g.members) PersonRow(p, if (p.id == g.owner) t("Założyciel", "Founder") else "@${p.handle}") {
-            if (!g.clan && g.owner == me && p.id != me) Tool(Icon.CLOSE, t("Usuń z grupy: ${p.name}", "Remove from the group: ${p.name}")) { gone = p }
+            if (!g.clan && g.owner == me && p.id != me) Tool(Icon.KICK, t("Usuń z grupy: ${p.name}", "Remove from the group: ${p.name}")) { gone = p }
         }
         if (g.clan) TextButton({ screen = MainActivity.Screen.CLAN }) { Text(t("To czat klanu. Osoby zmienia się w klanie.", "This is a clan's chat. Its people change in the clan.")) }
     }
