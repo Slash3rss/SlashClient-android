@@ -17,7 +17,8 @@ class Shot(val file: File, val at: Long) {
 
 object Gallery {
     /** Screenshots (F2) and the mod's clips of a profile, the newest first. */
-    fun list(profile: Profile): List<Shot> = listOf("screenshots", "clips").flatMap { File(profile.dir, it).listFiles().orEmpty().toList() }
+    fun list(profile: Profile) = list(profile.dir)
+    fun list(dir: File): List<Shot> = listOf("screenshots", "clips").flatMap { File(dir, it).listFiles().orEmpty().toList() }
         .filter { it.isFile && it.extension.lowercase() in setOf("png", "jpg", "jpeg", "avi") }.map { Shot(it, it.lastModified()) }.sortedByDescending { it.at }
 
     /** The picture, or a clip's first frame, not much bigger than `width`; null when it cannot be read. */
@@ -58,6 +59,13 @@ class Clip(file: File) : AutoCloseable {
     /** How long one frame stays on the screen. */
     var frameMs = 33L
         private set
+    /** The same to the letter, and the size of the picture; 0 when the file does not say. */
+    var frameUs = 33_333
+        private set
+    var width = 0
+        private set
+    var height = 0
+        private set
 
     init {
         try {
@@ -82,7 +90,9 @@ class Clip(file: File) : AutoCloseable {
             } else if (data + size > end) {
                 return // the game closed while saving: what is whole still plays
             } else if (id == "avih" && size >= 4) {
-                frameMs = (number(data) / 1000).coerceIn(5, 1000)
+                frameUs = number(data).coerceIn(5_000, 1_000_000).toInt()
+                frameMs = frameUs / 1000L
+                if (size >= 40) { width = number(data + 32).toInt(); height = number(data + 36).toInt() }
             } else if (id == "00dc" && size in 1..MAX_FRAME) {
                 frames.add(data to size.toInt())
             }

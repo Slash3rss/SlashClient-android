@@ -70,13 +70,27 @@ object Loaders {
     /** NeoForge's numbers follow the game: 21.1.x for 1.21.1, 21.0.x for 1.21 and 26.4.0.x for 26.4. */
     fun neoForgeFor(version: String) = version.split('.').let { v -> (if (v[0] == "1") v.drop(1) + if (v.size == 2) listOf("0") else emptyList() else v + if (v.size == 2) listOf("0") else emptyList()).joinToString(".", postfix = ".") }
 
+    /** All versions of the loader for a version of the game, the newest first. */
+    fun versions(loader: Loader, version: String): List<String> = if (!loader.may(version)) emptyList() else try {
+        when (loader) {
+            Loader.FABRIC, Loader.QUILT -> JSONArray(text("${if (loader == Loader.QUILT) QUILT else Mojang.FABRIC}/${version.replace(" ", "%20")}")).objects().map { it.getJSONObject("loader").getString("version") }
+            Loader.NEOFORGE -> JSONObject(text("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge")).getJSONArray("versions")
+                .let { a -> (0 until a.length()).map(a::getString).filter { it.startsWith(neoForgeFor(version)) } }
+            Loader.FORGE -> JSONObject(text("https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json")).optJSONArray(version)
+                ?.let { a -> (0 until a.length()).map { a.getString(it).removePrefix("$version-") } }.orEmpty()
+        }.sortedWith(order.reversed())
+    } catch (e: NotThere) {
+        emptyList()
+    } catch (e: JSONException) {
+        throw IOException(e)
+    }
+
     /** The loader's version for a version of the game; null when there is none yet. */
     fun newest(loader: Loader, version: String): String? = if (!loader.may(version)) null else try {
         when (loader) {
             Loader.FABRIC -> ""
-            Loader.QUILT -> best(JSONArray(text("$QUILT/$version")).objects().map { it.getJSONObject("loader").getString("version") })?.also { quilt(version, it) }
-            Loader.NEOFORGE -> JSONObject(text("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge")).getJSONArray("versions")
-                .let { a -> best((0 until a.length()).map(a::getString).filter { it.startsWith(neoForgeFor(version)) }) }
+            Loader.QUILT -> best(versions(loader, version))?.also { quilt(version, it) }
+            Loader.NEOFORGE -> best(versions(loader, version))
             Loader.FORGE -> JSONObject(text("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json")).getJSONObject("promos")
                 .let { it.optString("$version-recommended").ifEmpty { it.optString("$version-latest") } }.ifEmpty { null }
         }
@@ -93,11 +107,11 @@ object Loaders {
      * Quilt says what it needs the same way as Fabric. For a new version of the game its list is full at once, but this file of the
      * newest one is not there until it is ready; the older ones have it and then Fabric API and our mod refuse to start with them.
      */
-    private fun quilt(version: String, loader: String) = JSONObject(text("$QUILT/$version/$loader/profile/json"))
+    fun quilt(version: String, loader: String) = JSONObject(text("$QUILT/$version/$loader/profile/json"))
     fun quilt(version: String) = quilt(version, newest(Loader.QUILT, version) ?: throw none(Loader.QUILT, version))
 
     /** The version a profile has, for its copies and packs. */
-    fun version(context: Context, p: Profile): String = when {
+    fun version(context: Context, p: Profile): String = p.loaderVersion.ifEmpty { null } ?: when {
         p.loader == Loader.FABRIC -> Game.loader(context, p.version)
         p.loader.installer -> note(Mojang.dir(context.filesDir, p.game))?.getString("version")
         else -> Install.listed(context, p.game).firstNotNullOfOrNull { Regex("/quilt-loader/([^/]+)/").find(it.path)?.groupValues?.get(1) }
@@ -113,6 +127,9 @@ object Loaders {
 
     /** Whether the installer already built this profile's game. */
     fun built(files: File, p: Profile) = !p.loader.installer || p.plain || note(Mojang.dir(files, p.game)) != null
+
+    /** The chosen version is no longer there, or never was for this game. Without mods it would not be what the player asked for. */
+    fun gone(p: Profile) = Problem(t("Nie ma już ${p.loader.title} ${p.loaderVersion} dla Minecrafta ${p.version}. Wybierz inną wersję loadera w zakładce Profile.", "${p.loader.title} ${p.loaderVersion} is no longer there for Minecraft ${p.version}. Choose another version of the loader under Profiles."))
 
     // ---- Forge and NeoForge
 
@@ -254,7 +271,7 @@ object Loaders {
     /** Runs the loader's own installer. It takes Mojang's game, which is here already, and downloads the rest itself. */
     fun install(context: Context, p: Profile) {
         val files = context.filesDir
-        val version = newest(p.loader, p.version) ?: throw none(p.loader, p.version)
+        val version = p.loaderVersion.ifEmpty { newest(p.loader, p.version) } ?: throw none(p.loader, p.version)
         val (url, sha1) = if (p.loader == Loader.FORGE) forge(p.version, version) else "$NEOFORGE/$version/neoforge-$version-installer.jar".let { it to sha1(it) }
         val root = File(files, "loader")
         val links = listOf(File(root, "libraries"), File(root, "versions/${p.version}/${p.version}.jar"))

@@ -130,6 +130,10 @@ object Icon {
     const val UP = "\uf077"
     const val CROWN = "\uf521"
     const val POLL = "\uf681"
+    const val CUT = "\uf0c4"
+    const val FILE = "\uf15c"
+    const val KEYBOARD = "\uf11c"
+    const val PASTE = "\uf0ea"
 }
 
 @Composable

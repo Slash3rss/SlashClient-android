@@ -505,8 +505,8 @@ class LastPlace(val server: String?, val world: String?) {
 
     companion object {
         // right after the thread's name: a chat message with these words is not a join
-        private val join = Regex("^\\[(\\d\\d:\\d\\d:\\d\\d)\\] \\[[^\\]]*\\]: Connecting to ([^,\\s]+), (\\d+)$")
-        private val clock = Regex("^\\[(\\d\\d:\\d\\d:\\d\\d)\\]")
+        internal val join = Regex("^\\[(\\d\\d:\\d\\d:\\d\\d)\\] \\[[^\\]]*\\]: Connecting to ([^,\\s]+), (\\d+)$")
+        internal val clock = Regex("^\\[(\\d\\d:\\d\\d:\\d\\d)\\]")
 
         /**
          * The later of the last server joined (from the log of the profile's last game) and the last world saved.

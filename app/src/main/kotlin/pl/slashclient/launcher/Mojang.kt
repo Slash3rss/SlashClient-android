@@ -18,7 +18,7 @@ object Mojang {
     class Version(val id: String, val snapshot: Boolean, val url: String, val sha1: String, val like: String)
 
     private const val LIST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-    private const val FABRIC = "https://meta.fabricmc.net/v2/versions/loader"
+    const val FABRIC = "https://meta.fabricmc.net/v2/versions/loader"
     private const val FRESH = 3 * 3600_000L
     /** The Java inside the app. */
     private const val JAVA = 25
@@ -109,10 +109,12 @@ object Mojang {
             val text = WebText.bytes(v.url, 4 shl 20)
             if (Install.hex(MessageDigest.getInstance("SHA-1").digest(text)) != v.sha1) throw IOException("bad hash: ${v.url}")
             val own = Install.own(context)
-            val fabric = if (Install.versionOrder.compare(version, MODS) < 0 || loader.installer) null else if (loader == Loader.QUILT) Loaders.quilt(version) else try {
-                JSONObject(String(WebText.bytes("$FABRIC/${version.replace(" ", "%20")}/${Game.loader(context, own.first())}/profile/json", 4 shl 20)))
+            val fabric = if (Install.versionOrder.compare(version, MODS) < 0 || loader.installer) null else if (loader == Loader.QUILT && profile.loaderVersion.isEmpty()) Loaders.quilt(version) else try {
+                if (loader == Loader.QUILT) Loaders.quilt(version, profile.loaderVersion)
+                else JSONObject(String(WebText.bytes("$FABRIC/${version.replace(" ", "%20")}/${if (game == version) Game.loader(context, own.first()) else profile.loaderVersion}/profile/json", 4 shl 20)))
             } catch (e: IOException) {
                 if (e !is NotThere && e.message?.startsWith("HTTP 4") != true) throw e // no connection, or their trouble
+                if (game != version) throw Loaders.gone(profile)
                 null // out for a few hours, or a snapshot from before Fabric: better without mods than not at all
             }
             val api = if (fabric == null) null else Mods.versions(Mods.FABRIC_API, Kind.MODS, listOf(version)).firstOrNull()?.getJSONArray("files")?.objects()?.let { all -> all.firstOrNull { it.optBoolean("primary") } ?: all.firstOrNull() }

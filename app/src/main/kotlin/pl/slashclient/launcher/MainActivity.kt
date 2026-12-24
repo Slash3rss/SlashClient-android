@@ -110,7 +110,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
-    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, NEWS, WIKI, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD, COMMUNITIES, COMMUNITY, CLAN, BUGS, BENCHMARK }
+    internal enum class Screen { HOME, PROFILES, SETTINGS, WORLDS, MODS, SKIN, GALLERY, LICENCES, ACCOUNTS, STATS, CONSOLE, STORAGE, SERVERS, NEWS, WIKI, FRIENDS, CHAT, ACCOUNT, COSMETICS, REWARDS, CLOUD, COMMUNITIES, COMMUNITY, CLAN, BUGS, BENCHMARK, CONFIGS, KEYS }
 
     internal var screen by mutableStateOf(Screen.HOME)
     internal var account by mutableStateOf<Account?>(null)
@@ -155,6 +155,10 @@ class MainActivity : ComponentActivity() {
     internal var room by mutableStateOf<Pair<String, String>?>(null)
     /** The player tapped Play and waits: the game starts by itself after the download. */
     internal var playNext = false
+    /** Whose files of settings or keys are on screen. */
+    internal var edited by mutableStateOf<Profile?>(null)
+    /** How the last game went, until the player closes it. */
+    internal var summary by mutableStateOf<Session?>(null)
     /** Where the game is to go right after it starts (LastPlace.arguments); empty for its own menu. */
     private var quick = emptyList<String>()
 
@@ -250,11 +254,12 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeat(4) {
                 // the options a benchmark borrowed, as soon as its game is gone
-                if (!Game.running(this@MainActivity)) withContext(Dispatchers.IO) { Options.giveBack(settings.optionsFile()) }
+                if (!Game.running(this@MainActivity)) withContext(Dispatchers.IO) { Options.giveBack(settings.optionsFile()); Sessions.finish(filesDir) }?.let { if (settings.summary && !crashed) summary = it }
                 when (Game.lastEnd(this@MainActivity)) {
                     Game.End.CRASH -> {
                         cause = withContext(Dispatchers.IO) { Crash.explain(Game.readLog(this@MainActivity)) }
                         crashed = true
+                        summary = null
                     }
                     Game.End.SYSTEM -> message = t("Android zamknął grę w tle, żeby odzyskać pamięć.", "Android closed the game in the background to get memory back.")
                     null -> {}
@@ -456,7 +461,7 @@ class MainActivity : ComponentActivity() {
             Screen.REWARDS -> if (player == null) Screen.HOME else Screen.FRIENDS
             Screen.CHAT, Screen.ACCOUNT, Screen.COMMUNITIES, Screen.CLAN -> Screen.FRIENDS
             Screen.COMMUNITY -> Screen.COMMUNITIES
-            Screen.CLOUD -> Screen.PROFILES
+            Screen.CLOUD, Screen.CONFIGS, Screen.KEYS -> Screen.PROFILES
             else -> Screen.HOME
         }
     }
@@ -489,6 +494,8 @@ class MainActivity : ComponentActivity() {
         Screen.CLAN -> ClanPage()
         Screen.BUGS -> BugsPage()
         Screen.BENCHMARK -> BenchmarkPage()
+        Screen.CONFIGS -> ConfigsPage()
+        Screen.KEYS -> KeysPage()
     }
 
     @Composable
@@ -515,7 +522,7 @@ class MainActivity : ComponentActivity() {
     )
 
     private fun lit(icon: String) = when (screen) {
-        Screen.PROFILES, Screen.CLOUD, Screen.WORLDS, Screen.GALLERY, Screen.STATS -> icon == Icon.PROFILES
+        Screen.PROFILES, Screen.CLOUD, Screen.CONFIGS, Screen.KEYS, Screen.WORLDS, Screen.GALLERY, Screen.STATS -> icon == Icon.PROFILES
         Screen.MODS -> icon == Icon.MODS
         Screen.ACCOUNTS, Screen.SKIN, Screen.COSMETICS -> icon == Icon.USER
         Screen.SERVERS -> icon == Icon.SERVERS
@@ -584,6 +591,7 @@ class MainActivity : ComponentActivity() {
                 if (site) t("Zgłoś błąd", "Report a bug") else t("Udostępnij log", "Share the log"), { crashed = false; if (site) askReport() else shareLog() }, t("Zamknij", "Close"), { crashed = false },
             )
         }
+        summary?.let { SessionDialog(it) { summary = null } }
         message?.let { Dialog("SlashClient", it, "OK", { message = null }) }
     }
 

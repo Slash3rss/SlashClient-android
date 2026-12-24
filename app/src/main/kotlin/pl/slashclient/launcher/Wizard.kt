@@ -308,6 +308,7 @@ internal fun MainActivity.MoreOptions(p: Profile, versions: List<String>, change
             }
         } })
         LoaderNote(p.kind, p.version)
+        LoaderVersion(p, change)
     }
     modes().let { all ->
         Pick(t("Tryb dla słabszych telefonów", "Mode for slower phones"), all.first { it.first == p.weak }.second, Modifier.fillMaxWidth(), all.map { (mode, title) -> title to { change(p.copy(weak = mode)) } })
@@ -328,6 +329,7 @@ internal fun MainActivity.MoreOptions(p: Profile, versions: List<String>, change
     if (moving) MoveTo(p, versions, { moving = false }, change)
     else Item(Icon.UPDATE, t("Zmień wersję gry", "Change the game's version"), t("Światy i mody zostają, a mody dostaną pasujące wersje", "Worlds and mods stay, and the mods get versions that fit")) { moving = true }
     CopiesOfMods(p, change)
+    GameFiles(p)
 }
 
 @Composable

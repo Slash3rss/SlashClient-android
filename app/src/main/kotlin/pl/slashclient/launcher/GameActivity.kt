@@ -51,6 +51,7 @@ class GameActivity : SDLActivity() {
         try {
             PlayTime.add(filesDir, LocalDate.now(), profile, now - countedTo, !counted)
             counted = true
+            Sessions.tick(filesDir, now - countedTo)
         } catch (e: java.io.IOException) {
             android.util.Log.w("SlashClient", "play time", e)
         }
@@ -75,6 +76,7 @@ class GameActivity : SDLActivity() {
         val byMod = quick.lastOrNull() == Benchmark.BY_MOD
         val benchmark = byMod || quick.lastOrNull() == Benchmark.WORLD
         if (benchmark) Options.lend(settings.optionsFile(), if (byMod) Benchmark.BY_MOD_OPTIONS else Benchmark.OPTIONS)
+        else Sessions.begin(filesDir, profile)
         Game.firstHud(Install.gameDir(this))
         Game.mendFabric(Install.gameDir(this))
         val net = getSystemService(ConnectivityManager::class.java)
