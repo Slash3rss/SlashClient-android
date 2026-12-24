@@ -585,6 +585,7 @@ class MainActivity : ComponentActivity() {
                 if (site) t("Zgłoś błąd", "Report a bug") else t("Udostępnij log", "Share the log"), { crashed = false; if (site) askReport() else shareLog() }, t("Zamknij", "Close"), { crashed = false },
             )
         }
+        LoginDialogs()
         message?.let { Dialog("SlashClient", it, "OK", { message = null }) }
     }
 

@@ -142,7 +142,7 @@ class Communities(private val social: Social) {
     val state = MutableStateFlow<CommunitiesState?>(null)
     val room = MutableStateFlow<Room?>(null)
 
-    fun reset() { state.value = null; room.value = null }
+    fun reset() { state.value = null; room.value = null; links.clear() }
 
     private fun take(res: JSONObject) {
         state.value = CommunitiesState(
@@ -165,6 +165,12 @@ class Communities(private val social: Social) {
     /** Something that changes a community; the list comes anew after it. `path` begins with the community's id or a word. */
     fun act(method: String, path: String, body: JSONObject? = null): JSONObject = social.call(method, "/v1/communities$path", body).also { load() }
     fun get(path: String) = social.call("GET", "/v1/communities$path")
+
+    private val links = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Community>>()
+
+    /** What an invite link leads to; kept for a minute, as scrolling a chat asks again and again. */
+    fun link(code: String): Community = links[code]?.takeIf { System.currentTimeMillis() - it.first < 60_000 }?.second
+        ?: Community(get("/links/$code").getJSONObject("community")).also { links[code] = System.currentTimeMillis() to it }
 
     fun setLogo(id: String, png: ByteArray) { social.http("POST", "/v1/communities/$id/logo", png, "image/png"); load() }
 

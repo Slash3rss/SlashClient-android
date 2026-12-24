@@ -1,7 +1,9 @@
 package pl.slashclient.launcher
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -312,12 +314,13 @@ private fun MainActivity.ChannelTabs(c: Community, open: String) = Chips(
     c.channels.map { it.id to (if (it.kind == "announcements") "" else "# ") + it.name + if (it.id != open && (it.unread > 0 || it.mentions > 0)) (if (it.mentions > 0) " @${it.mentions}" else " •") else "" }, open,
 ) { openRoom(c.id, it) }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun MainActivity.PostBubble(p: Post, before: Post?, me: Me?, may: Boolean, find: (Long) -> Unit, react: (String) -> Unit, smile: () -> Unit, vote: (List<Int>) -> Unit, options: List<Option>) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
     val day = DateFormat.getDateInstance(DateFormat.LONG)
     if (before == null || day.format(Date(before.at)) != day.format(Date(p.at))) Text(day.format(Date(p.at)), Modifier.fillMaxWidth(), Faint, fontSize = 12.sp, textAlign = TextAlign.Center)
     val mine = p.from == me?.id
+    var who by remember(p.id) { mutableStateOf<String?>(null) }
     val side = Modifier.align(if (mine) Alignment.End else Alignment.Start)
     Bubbled(mine, side, options, if (me != null && me.id in p.mentions) Gold.copy(alpha = .6f) else GlassEdge) { menu ->
         if (!mine && (before?.from != p.from || p.reply != null)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -339,17 +342,19 @@ private fun MainActivity.PostBubble(p: Post, before: Post?, me: Me?, may: Boolea
             p.picture != null -> ChatPicture(p.picture, p.image?.optInt("w") ?: 0, p.image?.optInt("h") ?: 0, menu) { social!!.communities.picture(p) }
             p.image != null -> Text(if (p.image.optBoolean("expired")) t("Zdjęcie wygasło i zniknęło z serwera.", "The picture expired and is gone from the server.") else t("Zdjęcie usunięte", "Picture deleted"), color = Faint)
             gif != null -> GifShot(gif)
-            else -> Text(linked(p.text))
+            else -> { Text(linked(p.text)); CommunityLink(p.text) }
         }
         Text(listOfNotNull(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(p.at)), if (p.edited && !p.deleted) t("edytowano", "edited") else null, if (p.pinned) t("przypięta", "pinned") else null).joinToString(" · "), color = Faint, fontSize = 11.sp)
     }
     if (!p.deleted && p.reactions.isNotEmpty()) FlowRow(side.widthIn(max = 300.dp), Arrangement.spacedBy(4.dp), Arrangement.spacedBy(4.dp)) {
         for (r in p.reactions) Text(
             "${r.emoji} ${r.count}", Modifier.glass(14.dp, if (r.me) look.accent.copy(alpha = .3f) else Glass, if (r.me) look.accent.copy(alpha = .6f) else GlassEdge)
-                .clickable(may, if (r.me) t("Zabierz reakcję", "Take the reaction off") else t("Dodaj reakcję", "Add a reaction")) { react(r.emoji) }.padding(horizontal = 10.dp, vertical = 8.dp), fontSize = 13.sp,
+                // holding it says who, also to those who can only read
+                .combinedClickable(onClickLabel = if (!may) null else if (r.me) t("Zabierz reakcję", "Take the reaction off") else t("Dodaj reakcję", "Add a reaction"), onLongClickLabel = t("Kto zareagował", "Who reacted"), onLongClick = { who = r.emoji }) { if (may) react(r.emoji) }.padding(horizontal = 10.dp, vertical = 8.dp), fontSize = 13.sp,
         )
         if (may) Text("+", Modifier.glass(14.dp).clickable(onClickLabel = t("Dodaj reakcję", "Add a reaction"), onClick = smile).padding(horizontal = 14.dp, vertical = 8.dp), Muted, fontSize = 13.sp)
     }
+    who?.let { Reactors(p, it) { who = null } }
 }
 
 @Composable

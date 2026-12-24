@@ -122,7 +122,7 @@ private fun MainActivity.signInFriends(link: Boolean = false) = talk { s ->
     if (!link) runOnUiThread { askNotes() }
 }
 
-private fun MainActivity.askNotes() {
+internal fun MainActivity.askNotes() {
     if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
 }
 
@@ -322,6 +322,8 @@ internal fun MainActivity.SignInCard(s: Social) = Card {
         Note(t("Konto SlashClient loguje się razem z kontem Minecraft, więc najpierw zaloguj się kontem Microsoft.", "The SlashClient account signs in with your Minecraft account, so sign in with Microsoft first."))
         Primary(t("Zaloguj się", "Sign in"), Modifier.fillMaxWidth()) { signIn() }
     }
+    val health by produceState<JSONObject?>(null) { value = withContext(Dispatchers.IO) { try { s.health() } catch (e: Problem) { null } } }
+    LoginButtons(s, health)
     Text(
         buildAnnotatedString {
             append(t("Logując się, akceptujesz ", "By signing in you accept the "))
@@ -333,13 +335,10 @@ internal fun MainActivity.SignInCard(s: Social) = Card {
         color = Muted, fontSize = 13.sp,
     )
     // a server run for tests signs in with a nick alone
-    if (BuildConfig.DEBUG) {
-        val dev by produceState(false) { value = withContext(Dispatchers.IO) { try { s.health().optBoolean("dev") } catch (e: Problem) { false } } }
+    if (BuildConfig.DEBUG && health?.optBoolean("dev") == true) {
         var nick by remember { mutableStateOf("") }
-        if (dev) {
-            Field(nick, t("Nick (tryb testowy)", "Nick (test mode)")) { nick = it.take(16) }
-            TextButton({ talk { it.signInTest(nick.trim()); runOnUiThread { askNotes() } } }) { Text(t("Zaloguj", "Sign in")) }
-        }
+        Field(nick, t("Nick (tryb testowy)", "Nick (test mode)")) { nick = it.take(16) }
+        TextButton({ talk { it.signInTest(nick.trim()); runOnUiThread { askNotes() } } }) { Text(t("Zaloguj", "Sign in")) }
     }
 }
 
@@ -446,7 +445,7 @@ internal fun MainActivity.ChatPage() {
 }
 
 internal fun MainActivity.sendPicture(id: String, group: Boolean, uri: Uri, done: String? = null) = talk(done) { s ->
-    val (jpeg, w, h) = packPicture(ImageDecoder.createSource(contentResolver, uri), s)
+    val (jpeg, w, h) = packPicture(ImageDecoder.createSource(contentResolver, uri), s, s.mostPicture(id, group))
     try {
         s.sendPicture(id, group, jpeg, w, h)
     } catch (e: NoKeys) {
@@ -508,6 +507,7 @@ private fun MainActivity.Bubble(m: Message, before: Message?, state: SocialState
         val words = !m.deleted && !m.unreadable && m.picture == null && gif(m.text) == null
         Bubbled(mine, Modifier.align(if (mine) Alignment.End else Alignment.Start), (if (words) listOf(Option(t("Kopiuj", "Copy")) { copy(m.text) }) else emptyList()) + changes) { menu ->
             if (group && !mine && before?.from != m.from) Text(g?.members?.find { it.id == m.from }?.name ?: "?", color = look.light, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            val waypoint = m.raw.optJSONObject("waypoint")?.let(::Waypoint)
             val gif = if (m.sealed && !m.unreadable && !m.deleted) gif(m.text) else null
             when {
                 m.deleted -> Text(t("Wiadomość usunięta", "Message deleted"), color = Faint)
@@ -524,13 +524,17 @@ private fun MainActivity.Bubble(m: Message, before: Message?, state: SocialState
                         join(server)
                     }
                 }
+                waypoint != null -> WaypointCard(waypoint, mine)
                 m.picture != null -> ChatPicture(m.picture, m.w, m.h, menu) { social!!.picture(m.picture) }
                 gif != null -> GifShot(gif)
-                else -> Text(linked(m.text), color = if (m.unreadable) Muted else Ink)
+                else -> {
+                    Text(linked(m.text), color = if (m.unreadable) Muted else Ink)
+                    if (!m.unreadable) CommunityLink(m.text)
+                }
             }
             val meta = listOfNotNull(
                 DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.at)), if (m.edited && !m.deleted) t("edytowano", "edited") else null,
-                if (!m.sealed && !m.deleted && m.invite == null) t("bez szyfrowania", "not encrypted") else null, if (mine && !group && m.read) t("przeczytano", "read") else null,
+                if (!m.sealed && !m.deleted && m.invite == null && waypoint == null) t("bez szyfrowania", "not encrypted") else null, if (mine && !group && m.read) t("przeczytano", "read") else null,
             )
             Text(meta.joinToString(" · "), color = Faint, fontSize = 11.sp)
         }
@@ -659,7 +663,7 @@ internal fun MainActivity.AccountPage() = Page(t("Konto i czat", "Account and ch
             if (a != null && !a.offline && me.minecraft.none { it.first == a.uuid.replace("-", "") }) TextButton({ signInFriends(link = true) }) { Text(t("Podepnij ${a.name}", "Link ${a.name}")) }
         }
     }
-    state.me?.let { BadgeChoice(it) }
+    state.me?.let { LoginCard(it, s); BadgeChoice(it) }
     Privacy(state)
     StreamsCard(s)
     state.keys?.takeIf { it.supported }?.let { Encryption(it) }

@@ -24,7 +24,7 @@ import java.text.DateFormat
 import java.util.Date
 import org.json.JSONObject
 
-private fun mb(bytes: Long) = java.text.NumberFormat.getInstance().apply { maximumFractionDigits = 1 }.format(bytes / 1048576.0) + " MB"
+internal fun mb(bytes: Long) = java.text.NumberFormat.getInstance().apply { maximumFractionDigits = 1 }.format(bytes / 1048576.0) + " MB"
 
 private fun loader(j: JSONObject) = j.optString("loader").replaceFirstChar { it.uppercase() }
 

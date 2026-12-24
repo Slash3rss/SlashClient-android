@@ -68,6 +68,7 @@ internal fun MainActivity.ClanPage() = Page(t("Klan", "Clan")) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Emblem(clan.logo, Icon.CLAN)
             Names("[${clan.tag}] ${clan.name}", "${clanRole(clan.role)} · ${t("osób: ${clan.members.size}", "people: ${clan.members.size}")}")
+            Tool(Icon.COPY, t("Kopiuj tag", "Copy the tag")) { copy(clan.tag) }
         }
         if (state.groups.any { it.id == clan.chat }) Primary(t("Czat klanu", "Clan chat"), Modifier.fillMaxWidth()) { openChat(clan.chat, true) }
         Toggle(t("Pokazuj tag przy moim nicku", "Show the tag by my nick"), !clan.tagHidden) { on -> act("POST", "/mine/hide-tag", JSONObject().put("hidden", !on)) }

@@ -34,6 +34,7 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 - `Social.kt` – konto SlashClient, znajomi i czat (z tego obiektu ma korzystać też gra); `ChatCrypto.kt` i `ChatKeys.kt` – szyfrowanie zgodne z launcherem na PC; `Friends.kt` – ich ekrany; `SocialNotes.kt` – powiadomienia
 - próby czatu na lokalnym serwerze: `node tools/znajomi.mjs`; wersja debug łączy się z adresem z pliku `files/test-server` (np. `http://10.0.2.2:8811`)
 - próby sklepu, kosmetyków, osiągnięć, zaproszeń i profili na koncie tak samo: `node tools/konto.mjs`
+- próby logowania przez przeglądarkę (zmyślone Google, GitHub, Discord i Microsoft), linków i punktów w czacie: `node tools/logowanie.mjs`; `node tools/logowanie.mjs serve` zostawia ten serwer włączony dla emulatora
 - `boot/` – startuje w Javie przed grą i zamienia adresy serwerów (SRV), których Android nie umie znaleźć
 - `native/game.cpp` – uruchamia Javę w wątku SDL; `native/vulkan.cpp` – prostuje obraz i podstawia nowe okno po powrocie
 - `Driver.kt` – telefony z Adreno, których sterownik nie zna Vulkana 1.2, rysują grę sterownikiem Turnip z naszej paczki; reszta używa swojego
