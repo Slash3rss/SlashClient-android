@@ -178,14 +178,14 @@ internal fun MainActivity.ProfilesPage() = Page(t("Profile", "Profiles")) {
     // the list from the last time at once, and what Mojang added since when it comes
     val versions by produceState(remember { Install.versions(this@ProfilesPage) }) { value = withContext(Dispatchers.IO) { Mojang.refresh(filesDir); Install.versions(this@ProfilesPage) } }
     val all = remember(round, chosen) { Profiles.all(filesDir, versions) }
-    var opened by remember { mutableStateOf<File?>(null) }
+    var opened by remember { mutableStateOf(edited?.dir) }
     var erase by remember { mutableStateOf<Profile?>(null) }
     var pack by remember { mutableStateOf<ProfilePack.Pack?>(null) }
     var progress by remember { mutableStateOf("") }
     fun change(p: Profile) {
         Profiles.save(p)
         // in another version it can need files that are not here yet
-        if (p.dir == profile.dir) if (p.version != version || p.kind != profile.kind) choose(p) else chosen = p
+        if (p.dir == profile.dir) if (p.version != version || p.kind != profile.kind || p.loaderVersion != profile.loaderVersion) choose(p) else chosen = p
         round++
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -313,8 +313,10 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
         }
         Tool(Icon.IMAGE, t("Własny obrazek", "Your own picture"), if (p.icon == "custom") look.light else Muted) { pick.launch(arrayOf("image/*")) }
     }
+    IconShelf(p, change)
     Memory(p.memory) { change(p.copy(memory = it)) }
     PackOf(p, versions, change)
+    JavaOptions(p, change)
     MoreOptions(p, versions, change)
     Toggle(if (weight > 0) t("Kopia i plik razem ze światami (${weight shr 20} MB)", "Copy and file with the worlds (${weight shr 20} MB)") else t("Kopia i plik razem ze światami", "Copy and file with the worlds"), worlds) { worlds = it }
     Item(Icon.COPY, t("Zrób kopię profilu", "Make a copy of the profile"), t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {

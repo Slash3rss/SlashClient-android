@@ -98,7 +98,8 @@ object Modpacks {
                     f.replace(target)
                 }
                 val kind = k.loader?.kind ?: Profile.PLAIN
-                val now = p.copy(version = k.version, kind = if (k.loader == Loader.FABRIC && p.kind == Profile.NO_HUD) p.kind else kind)
+                // new mods can need a newer loader than the one the player chose for the old ones
+                val now = p.copy(version = k.version, loaderVersion = "", kind = if (k.loader == Loader.FABRIC && p.kind == Profile.NO_HUD) p.kind else kind)
                 settle(now, k, got, from)
                 if (p.packs) SharedPacks.join(files, p)
                 File(p.dir, "installed").delete()

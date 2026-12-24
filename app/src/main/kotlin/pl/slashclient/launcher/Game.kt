@@ -33,6 +33,10 @@ class Settings(private val context: Context) {
     var calm: Boolean
         get() = prefs.getBoolean("calm", false)
         set(v) = prefs.edit().putBoolean("calm", v).apply()
+    /** A summary of the game right after it. */
+    var summary: Boolean
+        get() = prefs.getBoolean("summary", true)
+        set(v) = prefs.edit().putBoolean("summary", v).apply()
     /** The guide for a new player was shown or is not needed. */
     var wizardDone: Boolean
         get() = prefs.getBoolean("wizardDone", false)
@@ -217,6 +221,7 @@ object Game {
         val old = profile.oldJava
         // Java 8 has no modules and stops at options about them
         fun own(what: String) = launch.getJSONArray(what).let { a -> (0 until a.length()).map(a::getString) }.filter { !old || what == "game" || !it.startsWith("--") }.toTypedArray()
+        val memory = Weak.memory(profile.weak, profile.memory.takeIf { it > 0 } ?: Settings(context).memory)
         val lwjgl2 = launch.optBoolean("lwjgl2")
         val named = (if (lwjgl2) listOf(File(context.filesDir, "lwjgl2.jar")) else emptyList()) + (0 until jars.length()).map { Install.place(context.filesDir, profile, jars.getString(it)) }
         // Forge before 1.13 looks for mods in all the game's jars and stops at the newer classes in our LWJGL, so that one comes as a part of Java
@@ -237,7 +242,9 @@ object Game {
             // our mod: there is no mouse wheel here
             "-Dslashclient.touch=true",
             "-Dslash.dns=$dns",
-            "-Xmx${Weak.memory(profile.weak, profile.memory.takeIf { it > 0 } ?: Settings(context).memory)}M",
+            "-Xmx${memory}M",
+            // here, so the player's own -Xmx wins over the one above and what the launcher needs wins over theirs, as on a PC
+            *JavaArgs.of(profile.java, memory, old).toTypedArray(),
             "-XX:StackShadowPages=32",
             *(if (old) emptyArray() else arrayOf("--enable-native-access=ALL-UNNAMED", "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED")),
             "-Djava.io.tmpdir=${context.cacheDir}",

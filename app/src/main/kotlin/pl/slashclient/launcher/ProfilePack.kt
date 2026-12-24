@@ -64,7 +64,7 @@ object ProfilePack {
             if (p.icon == "custom" && p.picture.exists()) pack(p.picture)
             val parts = JSONArray(content + listOfNotNull("config", "options".takeIf { options }, "servers".takeIf { servers }, "settings", "worlds".takeIf { worlds }))
             // without the memory: what is right for a phone is wrong for a PC and the other way round
-            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else p.loader.word).put("loaderVersion", "").put("icon", p.icon).put("hud", p.kind != Profile.NO_HUD && p.kind != Profile.PLAIN).toString(2).toByteArray())
+            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else p.loader.word).put("loaderVersion", if (p.plain) "" else p.loaderVersion).put("icon", p.icon).put("hud", p.kind != Profile.NO_HUD && p.kind != Profile.PLAIN).toString(2).toByteArray())
             put(
                 INDEX,
                 JSONObject().put("formatVersion", 1).put("game", "minecraft").put("versionId", "1.0.0").put("name", p.name).put("summary", t("Profil wyeksportowany z SlashClient", "Profile exported from SlashClient"))

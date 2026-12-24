@@ -155,6 +155,7 @@ internal fun MainActivity.StatsPage() = Page(t("Statystyki", "Statistics")) {
         Heading(Icon.PROFILES, t("Profile", "Profiles"))
         for ((key, p) in PlayTime.byProfile(list)) Line(names[key] ?: p.name, PlayTime.text(p.ms) + t(" · gier: ${p.games}", " · games: ${p.games}"))
     }
+    LastSessions()
 }
 
 /** The log of the last game, without sign-in data. */

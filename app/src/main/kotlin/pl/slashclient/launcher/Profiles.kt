@@ -22,14 +22,18 @@ data class Profile(
     /** The game's settings and servers (Sync) and the folder of resource packs (SharedPacks) common with other profiles. */
     val shared: Boolean = false,
     val packs: Boolean = false,
+    /** The loader's version; empty for the newest one. */
+    val loaderVersion: String = "",
+    /** The player's own options for Java, as they were typed (JavaArgs). */
+    val java: String = "",
 ) {
     /** The game itself, without Fabric and mods. */
     val plain get() = Mojang.plain(kind, version)
     val loader get() = Loader.of(kind)
     val oldJava get() = !plain && loader.oldJava(version)
 
-    /** The name of its game's files: every loader builds its own on top of a version. */
-    val game get() = if (plain || loader == Loader.FABRIC) version else "$version+${loader.word}"
+    /** The name of its game's files: every loader builds its own on top of a version, and so does each version of it that a player chose. */
+    val game get() = if (plain || loader == Loader.FABRIC && loaderVersion.isEmpty()) version else "$version+${loader.word}" + if (loaderVersion.isEmpty()) "" else "-$loaderVersion"
 
     /** For lists: the version, and the loader when it is not the usual one. */
     val about get() = "Minecraft $version" + if (plain || loader == Loader.FABRIC) "" else " ${loader.title}"
@@ -69,6 +73,9 @@ object Profiles {
         return Profile(
             dir, v, j?.optString("name")?.ifEmpty { null } ?: "Minecraft $v", j?.optBoolean("deleted") ?: false, j?.optString("icon") ?: "", j?.optInt("memory") ?: 0,
             j?.optString("account") ?: "", j?.optString("kind") ?: "", j?.optString("weak") ?: "", j?.optBoolean("shared") ?: false, j?.optBoolean("packs") ?: false,
+            // it names a folder
+            j?.optString("loaderVersion")?.takeIf(Regex("[\\w.+-]+")::matches) ?: "",
+            j?.optString("java") ?: "",
         )
     }
 
@@ -76,7 +83,10 @@ object Profiles {
         p.dir.mkdirs()
         val part = File(p.dir, "profile.json.part")
         part.writeText(JSONObject().put("name", p.name).put("version", p.version).put("deleted", p.deleted).put("icon", p.icon).put("memory", p.memory)
-            .put("account", p.account).put("kind", p.kind).put("weak", p.weak).put("shared", p.shared).put("packs", p.packs).toString())
+            .put("account", p.account).put("kind", p.kind).put("weak", p.weak).put("shared", p.shared).put("packs", p.packs)
+            .put("loaderVersion", p.loaderVersion)
+            .put("java", p.java)
+            .toString())
         part.replace(File(p.dir, "profile.json"))
         return p
     }
@@ -89,19 +99,25 @@ object Profiles {
         return File(root, "${(root.listFiles().orEmpty().maxOfOrNull { it.name.toIntOrNull() ?: 0 } ?: 0) + 1}")
     }
 
-    /** The same profile in another version; at the next start it gets the Fabric API and our mod for it. */
+    /** The same profile in another version; at the next start it gets the Fabric API and our mod for it, and the newest loader, as the chosen one can be only for the version before. */
     fun toVersion(p: Profile, version: String): Profile {
         File(p.dir, "installed").delete()
-        return save(p.copy(version = version, name = if (p.name == "Minecraft ${p.version}") "Minecraft $version" else p.name))
+        return save(p.copy(version = version, loaderVersion = if (version == p.version) p.loaderVersion else "", name = if (p.name == "Minecraft ${p.version}") "Minecraft $version" else p.name))
     }
 
     /** The same profile with other mods. Those for another loader are switched off, or the game would stop at them; returns their names too. */
     fun toKind(p: Profile, kind: String): Pair<Profile, List<String>> {
         File(p.dir, "installed").delete()
-        val now = save(p.copy(kind = kind))
+        val now = save(p.copy(kind = kind, loaderVersion = if (Loader.of(kind) == p.loader) p.loaderVersion else ""))
         val off = if (now.plain) emptyList() else Mods.list(now).filter { it.on && !Mods.fits(it, now) }
         off.forEach { Mods.turn(it, false) }
         return now to off.map { it.name }
+    }
+
+    /** The same profile with another version of its loader; empty for the newest. */
+    fun toLoader(p: Profile, version: String): Profile {
+        File(p.dir, "installed").delete()
+        return save(p.copy(loaderVersion = version))
     }
 
     fun rename(p: Profile, name: String) = save(p.copy(name = name.trim().ifEmpty { "Minecraft ${p.version}" }))

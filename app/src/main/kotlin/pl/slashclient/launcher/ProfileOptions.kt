@@ -210,7 +210,7 @@ object Snapshots {
             throw e
         }
         stage.deleteRecursively()
-        return Profiles.toVersion(p.copy(kind = s.kind), s.version)
+        return Profiles.toVersion(p.copy(kind = s.kind, loaderVersion = if (Loader.of(s.kind) == p.loader) p.loaderVersion else ""), s.version)
     }
 }
 

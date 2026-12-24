@@ -121,6 +121,7 @@ internal fun MainActivity.GalleryPage() {
     var open by remember { mutableStateOf<Shot?>(null) }
     var remove by remember { mutableStateOf<Shot?>(null) }
     var sending by remember { mutableStateOf<Shot?>(null) }
+    var cut by remember { mutableStateOf<Shot?>(null) }
     val chats = social?.state?.collectAsState()?.value
     LazyVerticalGrid(
         GridCells.Adaptive(150.dp), Modifier.widthIn(max = 720.dp).fillMaxWidth(), contentPadding = PaddingValues(16.dp, 22.dp, 16.dp, 16.dp),
@@ -152,6 +153,7 @@ internal fun MainActivity.GalleryPage() {
                     Tool(Icon.BACK, t("Wróć", "Back"), Ink) { open = null }
                     Text(day(s.at), Modifier.weight(1f), color = Muted, fontSize = 13.sp)
                     if (!s.clip && chats?.signedIn == true && chats.pictures) Tool(Icon.SEND, t("Wyślij na czacie", "Send in a chat"), Ink) { sending = s }
+                    if (s.clip) Tool(Icon.CUT, t("Przytnij", "Trim"), Ink) { cut = s }
                     Tool(Icon.SHARE, t("Udostępnij", "Share"), Ink) { Gallery.share(this@GalleryPage, s) }
                     LinkTool(s)
                     Tool(Icon.DELETE, t("Usuń", "Delete"), Ink) { remove = s }
@@ -159,6 +161,7 @@ internal fun MainActivity.GalleryPage() {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Show(s) }
             }
             // inside the window, or it would come up behind it
+            cut?.let { TrimClip(it, { cut = null }) { cut = null; open = null; round++ } }
             sending?.let { SendTo(it) { sending = null; open = null } }
             remove?.let {
                 Dialog(t("Usunąć na zawsze?", "Delete for good?"), it.file.name, t("Usuń", "Delete"), { remove = null; open = null; work(null, always = true, after = { round++ }) { it.file.delete() } }, t("Anuluj", "Cancel"), { remove = null })
