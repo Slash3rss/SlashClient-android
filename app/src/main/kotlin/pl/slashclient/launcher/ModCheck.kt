@@ -162,13 +162,24 @@ object ModCheck {
 
     // ---- versions
 
-    private class Number(val parts: List<Int>, val early: Boolean)
+    /** `early` is what follows the dash; a version without it comes after all that have one. */
+    private class Number(val parts: List<Int>, val early: String = "")
 
     /** "1.21.4", "0.9.2+mc1.21" and "26.1-rc1"; null for anything else. */
     private fun number(v: String) = Regex("(\\d+(?:\\.\\d+)*)(-.+)?").matchEntire(v.trim().removePrefix("v").substringBefore('+'))
-        ?.let { m -> Number(m.groupValues[1].split('.').map { it.toIntOrNull() ?: return null }, m.groupValues[2].isNotEmpty()) }
+        ?.let { m -> Number(m.groupValues[1].split('.').map { it.toIntOrNull() ?: return null }, m.groupValues[2].removePrefix("-")) }
 
-    private fun order(a: Number, b: Number) = (0 until maxOf(a.parts.size, b.parts.size)).map { a.parts.getOrElse(it) { 0 }.compareTo(b.parts.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: b.early.compareTo(a.early)
+    private fun order(a: Number, b: Number) = (0 until maxOf(a.parts.size, b.parts.size)).map { a.parts.getOrElse(it) { 0 }.compareTo(b.parts.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: early(a.early, b.early)
+
+    /** "6.8.6" and "6.9.1" or "rc1" and "rc2": piece by piece, numbers before words. */
+    private fun early(a: String, b: String): Int {
+        if (a.isEmpty() || b.isEmpty()) return b.length.compareTo(a.length)
+        val (x, y) = listOf(a, b).map { it.split('.') }
+        return x.zip(y).map { (p, q) ->
+            val (n, m) = p.toIntOrNull() to q.toIntOrNull()
+            if (n != null && m != null) n.compareTo(m) else if (n != null) -1 else if (m != null) 1 else p.compareTo(q)
+        }.firstOrNull { it != 0 } ?: x.size.compareTo(y.size)
+    }
 
     /** Whether a version is one of those a mod asks for; null when that cannot be told, and then nobody is warned. */
     fun fits(version: String, need: Need): Boolean? {
@@ -188,7 +199,7 @@ object ModCheck {
             val to = number(open?.groupValues?.get(1) ?: target)
             if (have == null || to == null) { unsure = true; continue }
             val c = order(have, to)
-            fun below(next: List<Int>) = order(have, Number(next, false)) < 0
+            fun below(next: List<Int>) = order(have, Number(next)) < 0
             val ok = if (open != null) to.parts.withIndex().all { (i, n) -> have.parts.getOrElse(i) { 0 } == n } else when (op) {
                 ">=" -> c >= 0 || rest.endsWith("-") && have.parts == to.parts
                 "<=" -> c <= 0

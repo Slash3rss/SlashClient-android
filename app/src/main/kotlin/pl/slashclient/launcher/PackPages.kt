@@ -66,7 +66,12 @@ internal fun MainActivity.PackOf(p: Profile, versions: List<String>, change: (Pr
         Text(if (origin.number.isEmpty()) t("Launcher nie wie, którą wersję masz.", "The launcher does not know which version you have.") else t("Masz wersję ${origin.number}.", "You have version ${origin.number}."), color = Muted, fontSize = 14.sp)
         val list = newer
         if (list != null && list.isEmpty()) Text(t("To najnowsza wersja.", "This is the newest version."), color = look.light)
-        for (v in list.orEmpty()) Primary(t("Aktualizuj do ${v.optString("version_number")} (Minecraft ${game(v, games)})", "Update to ${v.optString("version_number")} (Minecraft ${game(v, games)})"), Modifier.fillMaxWidth()) { ask = v }
+        for (v in list.orEmpty()) {
+            val number = v.optString("version_number")
+            // many packs have the game in the version's name already
+            val game = game(v, games).let { if (it in number) "" else " (Minecraft $it)" }
+            Primary(t("Aktualizuj do ", "Update to ") + number + game, Modifier.fillMaxWidth()) { ask = v }
+        }
         if (working) Text(t("Chwila…", "One moment…") + progress, color = look.light)
         Row {
             if (list == null) TextButton({ work(null) { newer = Modpacks.newer(origin, Modpacks.versions(origin.project, games), p.version, games) } }) { Text(t("Sprawdź aktualizacje", "Check for updates")) }
