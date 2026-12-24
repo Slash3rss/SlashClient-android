@@ -63,6 +63,20 @@ class Settings(private val context: Context) {
     var look: Int
         get() = prefs.getInt("look", 100)
         set(v) = prefs.edit().putInt("look", v).apply()
+    /** The launcher's own look (Themes); `season` is a holiday's look put on by hand, or empty. */
+    var theme: String
+        get() = prefs.getString("theme", null) ?: Themes.USUAL
+        set(v) = prefs.edit().putString("theme", v).apply()
+    var themeAccent: String
+        get() = prefs.getString("themeAccent", null) ?: Themes.ACCENT
+        set(v) = prefs.edit().putString("themeAccent", v).apply()
+    var season: String
+        get() = prefs.getString("season", null).orEmpty()
+        set(v) = prefs.edit().putString("season", v).apply()
+    /** In MB a second; 0 for no limit. */
+    var downloads: Float
+        get() = prefs.getFloat("downloads", 0f)
+        set(v) = prefs.edit().putFloat("downloads", v).apply()
     /** In the game's menus fingers move an arrow, as on a laptop's touchpad. */
     var touchpad: Boolean
         get() = prefs.getBoolean("touchpad", false)
@@ -264,6 +278,7 @@ object Game {
             *(if (launch.optBoolean("applet") && !old) arrayOf("--patch-module=java.desktop=${context.filesDir}/applet.jar") else emptyArray()),
             *launch.optString("log").let { if (it.isEmpty()) emptyArray() else arrayOf("-Dlog4j.configurationFile=$shared/$it", "-Dlog4j2.formatMsgNoLookups=true") },
             *bridge.toTypedArray(),
+            *OfflineSkins.java(context.filesDir, account).toTypedArray(),
             "--",
             // without the real size the game assumes 854x480 and puts every touch in the wrong place
             "--width", "$width", "--height", "$height",

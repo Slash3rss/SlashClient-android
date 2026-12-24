@@ -162,6 +162,8 @@ object Mods {
         val to = File(dir, key + if (before.isNotEmpty() && before.none { it.on }) OFF else "")
         part.replace(to)
         if (!keep) before.filter { it.file != to }.forEach { it.file.delete() }
+        // what the copy on the account leaves out is left out in its new version too
+        CloudLink.of(profile)?.let { l -> before.map { "${kind.folder}/${it.key}" }.filter { it in l.skip }.let { gone -> if (gone.isNotEmpty()) l.copy(skip = l.skip - gone.toSet() + "${kind.folder}/$key").save(profile) } }
         return key
     }
 
@@ -232,6 +234,9 @@ object Mods {
         val more = try { Curse.named(curse) } catch (e: IOException) { emptyList() } catch (e: Problem) { emptyList() }
         return (all + more).associateBy { it.project }.let { found -> projects.mapNotNull(found::get) }
     }
+
+    /** The project's page and pictures. */
+    fun about(project: String): About = if (Curse.has(project)) Curse.about(project) else About.modrinth(JSONObject(ask("/project/${enc(project)}")))
 
     /** Modrinth projects added from here: project -> the mod's id or the pack's file name. */
     private fun added(profile: Profile) = try {

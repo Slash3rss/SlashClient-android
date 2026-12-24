@@ -40,16 +40,37 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 // The look of the launcher on a PC (its style.css): the same colours, glass panels, glows and sky.
-val Back = Color(0xFF0A0D14)
-val Panel = Color(0xFF111622)
-val Ink = Color(0xFFF3F4F6)
-val Muted = Color(0xFF9CA3AF)
-val Faint = Color(0xFF808896)
-val Bad = Color(0xFFFCA5A5)
-val Gold = Color(0xFFFACC15)
-val Glass = Color.White.copy(alpha = .03f)
-val GlassEdge = Color.White.copy(alpha = .07f)
-val Well = Color.Black.copy(alpha = .2f)
+/** What everything is drawn on and written with: dark, or light with dark text. */
+class Paper(
+    val back: Color, val panel: Color, val light: Boolean = false, val ink: Color = Color(0xFFF3F4F6), val muted: Color = Color(0xFF9CA3AF), val faint: Color = Color(0xFF808896),
+    val bad: Color = Color(0xFFFCA5A5), val gold: Color = Color(0xFFFACC15), val glass: Color = Color.White.copy(alpha = .03f), val edge: Color = Color.White.copy(alpha = .07f),
+    val well: Color = Color.Black.copy(alpha = .2f), val track: Color = Color.White.copy(alpha = .1f), val shine: Color = Color.White,
+) {
+    companion object {
+        val DARK = Paper(Color(0xFF0A0D14), Color(0xFF111622))
+        fun light(back: Color, panel: Color) = Paper(
+            back, panel, true, Color(0xFF0F172A), Color(0xFF475569), Color(0xFF64748B), Color(0xFFB91C1C), Color(0xFF92400E),
+            Color.White.copy(alpha = .7f), Color(0xFF0F172A).copy(alpha = .12f), Color(0xFF0F172A).copy(alpha = .05f), Color(0xFF0F172A).copy(alpha = .25f), Color(0xFF0F172A),
+        )
+    }
+}
+
+/** The one in use; a change draws the whole screen anew. */
+internal var paper by mutableStateOf(Paper.DARK)
+val Back get() = paper.back
+val Panel get() = paper.panel
+val Ink get() = paper.ink
+val Muted get() = paper.muted
+val Faint get() = paper.faint
+val Bad get() = paper.bad
+val Gold get() = paper.gold
+val Glass get() = paper.glass
+val GlassEdge get() = paper.edge
+val Well get() = paper.well
+/** The empty part of a slider and a switch that is off. */
+val Track get() = paper.track
+/** A touch of light on the dark page, or of shadow on the light one. */
+val Shine get() = paper.shine
 val Outfit = FontFamily(Font(R.font.outfit_medium, FontWeight.Medium), Font(R.font.outfit_bold, FontWeight.Bold))
 private val IconFont = FontFamily(Font(R.font.icons))
 // only the two logos used, cut out of Font Awesome Brands
@@ -150,6 +171,12 @@ object Icon {
     const val OFFLINE = "\uf21b"
     const val GUIDE = "\ue2ca"
     const val HEAT = "\uf2c9"
+    const val ERASER = "\uf12d"
+    const val FILL = "\uf575"
+    const val DROPPER = "\uf1fb"
+    const val REDO = "\uf2f9"
+    const val RECEIPT = "\uf543"
+    const val DOWNLOAD = "\uf019"
     const val MICROSOFT = "\uf3ca"
     const val DISCORD = "\uf392"
 }
@@ -158,44 +185,46 @@ object Icon {
 fun Icon(sign: String, color: Color = Faint, size: TextUnit = 16.sp, modifier: Modifier = Modifier) =
     Text(sign, modifier.clearAndSetSemantics {}, color = color, fontFamily = if (sign == Icon.MICROSOFT || sign == Icon.DISCORD) BrandFont else IconFont, fontSize = size)
 
-/** Colours of the time of year; the days are the same as in season.ts on a PC. */
-enum class Look(
+/** The colours in use: of a theme (Themes) or of the time of year; those days are the same as in season.ts on a PC. */
+class Look(
     val logo: Int, val accent: Color, val light: Color, val dark: Color, val button: List<Color>, val brand: List<Color>,
-    val orbs: List<Color>, val stars: Color,
+    val orbs: List<Color>, val stars: Color, val paper: Paper = Paper.DARK,
 ) {
-    USUAL(
-        R.drawable.logo, Color(0xFF3B82F6), Color(0xFF60A5FA), Color(0xFF1D4ED8), listOf(Color(0xFF1E6FF5), Color(0xFF1D4ED8)),
-        listOf(Color(0xFF60A5FA), Color(0xFF3B82F6), Color(0xFF1D4ED8)),
-        listOf(Color(0xFF2563EB).copy(alpha = .15f), Color(0xFF7C3AED).copy(alpha = .15f), Color(0xFF60A5FA).copy(alpha = .15f)), Color.White,
-    ),
-    HALLOWEEN(
-        R.drawable.logo_halloween, Color(0xFFF97316), Color(0xFFFB923C), Color(0xFFC2410C), listOf(Color(0xFFF97316), Color(0xFF9333EA)),
-        listOf(Color(0xFFFB923C), Color(0xFFF97316), Color(0xFF9333EA)),
-        listOf(Color(0xFFEA580C).copy(alpha = .15f), Color(0xFF7E22CE).copy(alpha = .22f), Color(0xFFF59E0B).copy(alpha = .15f)), Color(0xFFFDBA74),
-    ),
-    INDEPENDENCE(
-        R.drawable.logo_independence, Color(0xFFDC2626), Color(0xFFF87171), Color(0xFFB91C1C), listOf(Color(0xFFEF4444), Color(0xFFB91C1C)),
-        listOf(Color(0xFFF8FAFC), Color(0xFFF8FAFC), Color(0xFFDC2626)),
-        listOf(Color(0xFFDC2626).copy(alpha = .15f), Color(0xFFF8FAFC).copy(alpha = .12f), Color(0xFFEF4444).copy(alpha = .15f)), Color(0xFFFECACA),
-    ),
-    CHRISTMAS(
-        R.drawable.logo_christmas, Color(0xFFDC2626), Color(0xFFF87171), Color(0xFF991B1B), listOf(Color(0xFFC81E1E), Color(0xFF166534)),
-        listOf(Color(0xFFF87171), Color(0xFFDC2626), Color(0xFF22C55E)),
-        listOf(Color(0xFFDC2626).copy(alpha = .15f), Color(0xFF15803D).copy(alpha = .26f), Color(0xFFEAB308).copy(alpha = .18f)), Color(0xFFF1F5F9),
-    ),
-    NEW_YEAR(
-        R.drawable.logo_newyear, Color(0xFFEAB308), Color(0xFFFDE047), Color(0xFFA16207), listOf(Color(0xFFA16207), Color(0xFF854D0E)),
-        listOf(Color(0xFFFEF9C3), Color(0xFFFACC15), Color(0xFFCA8A04)),
-        listOf(Color(0xFF1E3A8A).copy(alpha = .5f), Color(0xFFEAB308).copy(alpha = .16f), Color(0xFF6D28D9).copy(alpha = .22f)), Color(0xFFFEF08A),
-    );
-
     companion object {
-        fun of(day: LocalDate): Look = when (day.monthValue * 100 + day.dayOfMonth) {
+        val USUAL = Look(
+            R.drawable.logo, Color(0xFF3B82F6), Color(0xFF60A5FA), Color(0xFF1D4ED8), listOf(Color(0xFF1E6FF5), Color(0xFF1D4ED8)),
+            listOf(Color(0xFF60A5FA), Color(0xFF3B82F6), Color(0xFF1D4ED8)),
+            listOf(Color(0xFF2563EB).copy(alpha = .15f), Color(0xFF7C3AED).copy(alpha = .15f), Color(0xFF60A5FA).copy(alpha = .15f)), Color.White,
+        )
+        val HALLOWEEN = Look(
+            R.drawable.logo_halloween, Color(0xFFF97316), Color(0xFFFB923C), Color(0xFFC2410C), listOf(Color(0xFFF97316), Color(0xFF9333EA)),
+            listOf(Color(0xFFFB923C), Color(0xFFF97316), Color(0xFF9333EA)),
+            listOf(Color(0xFFEA580C).copy(alpha = .15f), Color(0xFF7E22CE).copy(alpha = .22f), Color(0xFFF59E0B).copy(alpha = .15f)), Color(0xFFFDBA74),
+        )
+        val INDEPENDENCE = Look(
+            R.drawable.logo_independence, Color(0xFFDC2626), Color(0xFFF87171), Color(0xFFB91C1C), listOf(Color(0xFFEF4444), Color(0xFFB91C1C)),
+            listOf(Color(0xFFF8FAFC), Color(0xFFF8FAFC), Color(0xFFDC2626)),
+            listOf(Color(0xFFDC2626).copy(alpha = .15f), Color(0xFFF8FAFC).copy(alpha = .12f), Color(0xFFEF4444).copy(alpha = .15f)), Color(0xFFFECACA),
+        )
+        val CHRISTMAS = Look(
+            R.drawable.logo_christmas, Color(0xFFDC2626), Color(0xFFF87171), Color(0xFF991B1B), listOf(Color(0xFFC81E1E), Color(0xFF166534)),
+            listOf(Color(0xFFF87171), Color(0xFFDC2626), Color(0xFF22C55E)),
+            listOf(Color(0xFFDC2626).copy(alpha = .15f), Color(0xFF15803D).copy(alpha = .26f), Color(0xFFEAB308).copy(alpha = .18f)), Color(0xFFF1F5F9),
+        )
+        val NEW_YEAR = Look(
+            R.drawable.logo_newyear, Color(0xFFEAB308), Color(0xFFFDE047), Color(0xFFA16207), listOf(Color(0xFFA16207), Color(0xFF854D0E)),
+            listOf(Color(0xFFFEF9C3), Color(0xFFFACC15), Color(0xFFCA8A04)),
+            listOf(Color(0xFF1E3A8A).copy(alpha = .5f), Color(0xFFEAB308).copy(alpha = .16f), Color(0xFF6D28D9).copy(alpha = .22f)), Color(0xFFFEF08A),
+        )
+        /** By the names they have on a PC. */
+        val seasons = mapOf("halloween" to HALLOWEEN, "independence" to INDEPENDENCE, "christmas" to CHRISTMAS, "newyear" to NEW_YEAR)
+
+        fun of(day: LocalDate): Look? = when (day.monthValue * 100 + day.dayOfMonth) {
             in 1025..1102 -> HALLOWEEN
             in 1108..1112 -> INDEPENDENCE
             in 1206..1226 -> CHRISTMAS
             in 1230..1231, in 101..102 -> NEW_YEAR
-            else -> USUAL
+            else -> null
         }
     }
 }

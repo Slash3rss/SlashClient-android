@@ -329,7 +329,7 @@ object Install {
                 val c = URL(f.url).openConnection() as HttpURLConnection
                 c.connectTimeout = 15_000
                 c.readTimeout = 30_000
-                c.inputStream.use { input ->
+                Slow(c.inputStream).use { input ->
                     part.outputStream().use { out ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
@@ -355,6 +355,30 @@ object Install {
     }
 
     fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+}
+
+/** The player's limit for everything the launcher downloads together, so that others at home have internet too. */
+object Limit {
+    /** Bytes per second; 0 for none. */
+    @Volatile var rate = 0L
+    private var free = 0L
+
+    /** How long to wait after `bytes` came at `now` (both times in nanoseconds). A quarter of a second goes at once. */
+    @Synchronized
+    fun wait(bytes: Int, now: Long): Long {
+        val r = rate
+        if (r <= 0) return 0
+        free = maxOf(free, now - 250_000_000) + bytes * 1_000_000_000L / r
+        return maxOf(0, free - now)
+    }
+
+    val options = listOf(0f, .5f, 1f, 2f, 5f, 10f, 25f)
+    fun set(mb: Float) { rate = (mb * (1 shl 20)).toLong() }
+}
+
+/** Bytes from the internet, no faster than the player lets them. */
+class Slow(from: java.io.InputStream) : java.io.FilterInputStream(from) {
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { n -> if (n > 0) Limit.wait(n, System.nanoTime()).let { if (it > 0) Thread.sleep(it / 1_000_000, (it % 1_000_000).toInt()) } }
 }
 
 /** Takes the other file's name and place in one step, so a crash leaves either the old or the new one whole. */

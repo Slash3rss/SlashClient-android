@@ -488,7 +488,7 @@ internal fun MainActivity.Bubbled(mine: Boolean, modifier: Modifier, options: Li
     var open by remember { mutableStateOf(false) }
     val menu = { open = options.isNotEmpty() }
     Column(
-        Modifier.glass(14.dp, if (mine) look.accent.copy(alpha = .22f) else Color.White.copy(alpha = .05f), edge)
+        Modifier.glass(14.dp, if (mine) look.accent.copy(alpha = .22f) else Shine.copy(alpha = .05f), edge)
             .combinedClickable(options.isNotEmpty(), t("Opcje wiadomości", "Message options"), onLongClick = menu, onClick = menu).padding(horizontal = 12.dp, vertical = 8.dp),
         Arrangement.spacedBy(2.dp),
     ) { content(menu) }

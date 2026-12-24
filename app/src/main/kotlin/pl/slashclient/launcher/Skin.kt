@@ -76,8 +76,9 @@ object Skins {
     private const val API = "https://api.minecraftservices.com/minecraft/profile"
 
     /** The skin others see now, or null when the account has only a default one. */
-    fun current(account: Account): Skin? {
-        // an offline one looks like the bought account of the same nick, as on a PC
+    fun current(context: Context, account: Account): Skin? {
+        if (account.offline) OfflineSkins.skin(context, account.name)?.let { return it }
+        // without its own skin an offline one looks like the bought account of the same nick, as on a PC
         val id = if (!account.offline) account.uuid.replace("-", "") else String(fetch("https://api.mojang.com/users/profiles/minecraft/${account.name}")).let { if (it.isEmpty()) "" else JSONObject(it).optString("id") }
         if (id.isEmpty()) return null
         val body = fetch("https://sessionserver.mojang.com/session/minecraft/profile/$id")
@@ -133,7 +134,7 @@ object Skins {
 
     /** The same from the skin the account wears now; null when it has a default one. */
     fun head(context: Context, account: Account): Bitmap? {
-        val skin = current(account)?.picture ?: return null
+        val skin = current(context, account)?.picture ?: return null
         val head = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
         for (y in 0 until 8) for (x in 0 until 8) {
             val over = skin.getPixel(40 + x, 8 + y)
@@ -149,7 +150,7 @@ object Skins {
         if (skin.png.size > Skin.MAX) throw Problem(t("Plik skina jest za duży (najwyżej 24 KB).", "The skin file is too big (24 KB at most)."))
         // the skin worn so far stays on the phone, to go back to
         try {
-            current(account)?.let { keep(context, it) }
+            current(context, account)?.let { keep(context, it) }
         } catch (e: IOException) {
             throw Problem(t("Nie udało się zapisać obecnego skina, więc nic nie zmieniamy. Spróbuj za minutę.", "Your present skin could not be saved, so nothing was changed. Try again in a minute."))
         }
@@ -184,7 +185,7 @@ object Skins {
         rename(context, k.file, "")
     }
 
-    private fun keep(context: Context, s: Skin, name: String? = null) {
+    fun keep(context: Context, s: Skin, name: String? = null) {
         val to = File(dir(context).apply { mkdirs() }, s.hash + if (s.slim) "-slim.png" else ".png")
         val part = File(to.path + ".part")
         part.writeBytes(s.png)

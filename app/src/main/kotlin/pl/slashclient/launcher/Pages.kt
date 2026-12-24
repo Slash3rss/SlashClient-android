@@ -502,7 +502,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
             Tool(Icon.DELETE, t("Usuń: ${m.name}", "Delete: ${m.name}")) { leave(listOf(m), true) }
             if (kind == Kind.MODS) Switch(
                 m.on, { on -> if (on) work(null, after = { round++ }) { Mods.turn(m, true) } else leave(listOf(m), false) }, Modifier.semantics { contentDescription = m.name },
-                colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = .1f), uncheckedBorderColor = Color.Transparent),
+                colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track, uncheckedBorderColor = Color.Transparent),
             )
         }
         if (due.isNotEmpty()) Primary(t("Aktualizuj wszystkie (${due.size})", "Update all (${due.size})"), Modifier.fillMaxWidth()) { update(due) }
@@ -541,12 +541,14 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     }
     var choosing by remember(place, kind) { mutableStateOf<Found?>(null) }
     choosing?.let { f -> Versions(f, kind, games, { choosing = null }) { choosing = null; add(f, it) } }
-    /** One project, with what adds it to the profile; `who` of the friends uses it. */
+    var shown by remember(place, kind) { mutableStateOf<Found?>(null) }
+    shown?.let { f -> Details(f, kind, f.project in added, if (place == null || working) null else { { add(f) } }, if (place == null || working) null else { { choosing = f } }) { shown = null } }
+    /** One project, with what adds it to the profile; `who` of the friends uses it. A tap tells more about it. */
     @Composable
     fun Result(f: Found, who: String = "") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Remote(f.icon, Modifier.size(44.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = t("Opis i zdjęcia", "Description and pictures")) { shown = f }) {
                 Text(f.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(f.text, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (who.isNotEmpty()) Text(t("Używają: ", "Used by: ") + who, color = look.light, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -641,10 +643,15 @@ private fun MainActivity.SkinOf(who: Account?) {
     var renamed by remember { mutableStateOf<File?>(null) }
     var newName by remember { mutableStateOf("") }
     var forget by remember { mutableStateOf<Kept?>(null) }
+    var drawing by remember { mutableStateOf(false) }
+    // an offline account's skin is kept by the SlashClient account, so that one has to be signed in
+    val friends = social?.state?.collectAsState()?.value
+    val signed = friends?.signedIn == true && "offlineSkins" !in friends.off
+    val ownOffline by produceState(false, worn, signed) { value = who?.offline == true && signed && withContext(Dispatchers.IO) { OfflineSkins.of(OfflineSkins.known(filesDir), who.name) != null } }
     val kept by produceState(emptyList<Kept>(), round) { value = withContext(Dispatchers.IO) { Skins.kept(this@SkinOf) } }
     LaunchedEffect(Unit) {
         note = try {
-            if (who != null) worn = withContext(Dispatchers.IO) { Skins.current(who) }
+            if (who != null) worn = withContext(Dispatchers.IO) { Skins.current(this@SkinOf, who) }
             if (who == null) t("Zaloguj się, żeby zobaczyć swój skin.", "Sign in to see your skin.") else t("To konto ma domyślny skin.", "This account has the default skin.")
         } catch (e: IOException) {
             t("Nie udało się wczytać skina. Sprawdź internet.", "Your skin could not be loaded. Check your connection.")
@@ -668,17 +675,37 @@ private fun MainActivity.SkinOf(who: Account?) {
     Card {
         if (who != null) Text(who.name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         if (shown != null) SkinView(shown, Modifier.fillMaxWidth().height(320.dp), cape = (tried ?: capes.firstOrNull { it.worn })?.picture, back = tried != null) else Text(note, color = Muted)
-        if (shown != null) Text(if (picked != null || tried != null) t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") else if (who?.offline == true) t("Konto offline: to skin gracza premium o tym samym nicku. Na serwerach offline inni zobaczą domyślny skin.", "An offline account: this is the skin of the premium player with the same nick. On offline servers others will see the default skin.") else t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."), color = Muted, fontSize = 13.sp)
+        if (shown != null) Text(if (picked != null || tried != null) t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") else if (ownOffline) t("Skin tego konta offline. Na tym samym serwerze widzą go gracze z modem SlashClient.", "The skin of this offline account. On the same server players with the SlashClient mod see it.") else if (who?.offline == true) t("Konto offline: to skin gracza premium o tym samym nicku. Na serwerach offline inni zobaczą domyślny skin.", "An offline account: this is the skin of the premium player with the same nick. On offline servers others will see the default skin.") else t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."), color = Muted, fontSize = 13.sp)
     }
     picked?.let { p ->
         Choice(Icon.SKIN, t("Ręce", "Arms"), t("Wybierz te, pod które skin był rysowany.", "Pick the ones the skin was drawn for."), listOf(false to t("Zwykłe", "Classic"), true to t("Cienkie", "Slim")), p.slim) { picked = Skin(p.png, it) }
         Primary(if (working) t("Zapisuję…", "Saving…") else t("Ustaw ten skin", "Wear this skin"), Modifier.fillMaxWidth()) {
-            if (who == null) signIn() else work(t("Skin ustawiony. W grze zobaczysz go po ponownym wejściu.", "Skin set. You will see it in the game when you join again."), always = true, after = { round++ }) {
+            if (who == null) signIn()
+            else if (who.offline) {
+                if (!signed) message = t("Skin konta offline zapisuje się na koncie SlashClient. Najpierw zaloguj się w zakładce „Znajomi”.", "The skin of an offline account is kept on your SlashClient account. First sign in under “Friends”.")
+                else work(t("Skin ustawiony. Zobaczysz go od następnego uruchomienia gry, a z Tobą gracze z modem SlashClient.", "Skin set. You will see it from the next start of the game, and so will players with the SlashClient mod."), always = true, after = { round++ }) {
+                    OfflineSkins.set(this, who.name, p, pickedName)
+                    worn = p
+                    picked = null
+                }
+            } else work(t("Skin ustawiony. W grze zobaczysz go po ponownym wejściu.", "Skin set. You will see it in the game when you join again."), always = true, after = { round++ }) {
                 Skins.upload(this, fresh(who), p, pickedName)
                 worn = p
                 picked = null
             }
         }
+    }
+    if (ownOffline && who != null) Item(Icon.DELETE, t("Usuń skin tego konta", "Remove this account's skin"), t("Wróci skin gracza premium o tym samym nicku", "The skin of the premium player with the same nick comes back")) {
+        work(t("Skin usunięty z konta. Plik zostaje w „Twoje skiny”.", "The skin is removed from the account. The file stays in “Your skins”."), always = true, after = { round++ }) {
+            worn?.let { Skins.keep(this, it) }
+            OfflineSkins.remove(this, who.name)
+            worn = Skins.current(this, who)
+        }
+    }
+    Item(Icon.EDIT, t("Edytor skina", "Skin editor"), if (shown == null) t("Narysuj własny skin", "Draw a skin of your own") else t("Przerób ten skin po swojemu", "Change this skin your way")) { drawing = true }
+    if (drawing) SkinEditor(shown, pickedName ?: who?.name.orEmpty(), { drawing = false }) { s, called ->
+        drawing = false
+        work(t("Skin jest w „Twoje skiny”. Dotknij „Ustaw ten skin”, żeby go nosić.", "The skin is in “Your skins”. Tap “Wear this skin” to put it on."), always = true, after = { round++ }) { Skins.keep(this, s, called); picked = s; pickedName = called }
     }
     Item(Icon.IMPORT, t("Wybierz plik ze skinem", "Pick a skin file"), t("PNG 64×64 albo 64×32", "PNG of 64×64 or 64×32")) { pick.launch(arrayOf("image/png")) }
     if (capes.isNotEmpty()) Card {

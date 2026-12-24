@@ -103,7 +103,7 @@ object Updates {
         val part = File(apk.path + ".part")
         val sha = MessageDigest.getInstance("SHA-256")
         var done = 0L
-        connect(feed(context)!! + new.file).inputStream.use { input ->
+        Slow(connect(feed(context)!! + new.file).inputStream).use { input ->
             part.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {

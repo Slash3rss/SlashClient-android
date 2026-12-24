@@ -81,6 +81,8 @@ object Curse {
 
     fun named(projects: List<String>): List<Found> = if (projects.isEmpty()) emptyList() else bulk("/mods", "modIds", projects.map(::number)).map(::found)
 
+    fun about(project: String) = About.curse(ask("/mods/${number(project)}").getJSONObject("data"))
+
     private fun sha1(file: JSONObject) = file.optJSONArray("hashes")?.objects().orEmpty().firstOrNull { it.optInt("algo") == 1 }?.optString("value").orEmpty().lowercase()
 
     /** A file as Modrinth describes a version. One without an address has no files: `take` says where the player gets it. */

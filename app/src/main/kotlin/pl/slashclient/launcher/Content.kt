@@ -148,7 +148,7 @@ internal fun MainActivity.GalleryPage() {
     open?.let { s ->
         // the page has no back button of its own here: a window closes with Android's
         androidx.compose.ui.window.Dialog({ open = null }, DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().background(Back).safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                     Tool(Icon.BACK, t("Wróć", "Back"), Ink) { open = null }
                     Text(day(s.at), Modifier.weight(1f), color = Muted, fontSize = 13.sp)

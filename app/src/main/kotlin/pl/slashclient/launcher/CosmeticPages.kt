@@ -135,6 +135,9 @@ internal fun MainActivity.CosmeticsPage() = Page(t("Kosmetyki", "Cosmetics")) {
         Shelf.HISTORY -> History(s, state.rewards)
     }
     if ("support" !in state.off) Item(Icon.HEART, t("Wesprzyj projekt", "Support the project"), t("Otwiera stronę SlashClient w przeglądarce", "Opens the SlashClient website in the browser")) { open(s.server + t("/wsparcie", "/support")) }
+    var paid by remember { mutableStateOf(false) }
+    if ("support" !in state.off) Item(Icon.RECEIPT, t("Historia płatności", "Payment history"), t("Twoje wpłaty na projekt, potwierdzenia i zwroty", "What you paid for the project, receipts and refunds")) { paid = true }
+    if (paid) Payments(s) { paid = false }
     open?.let { c -> Closeup(s, c, worn[c.slot] == c.id, balance, { open = null }) { on ->
         open = null
         if (on != null) wear(mapOf(c.slot to if (on) c.id else ""), if (on) t("${c.name}: założone.", "${c.name}: put on.") else t("Zdjęte.", "Taken off."))
@@ -194,7 +197,7 @@ private fun MainActivity.Closeup(s: Social, c: Cosmetic, on: Boolean, balance: I
     val dressed by produceState<Pair<Skin, Bitmap>?>(null, c.id) {
         val who = account
         if (c.slot == "cape" && who != null) value = withContext(Dispatchers.IO) {
-            try { Skins.current(who)?.let { skin -> Cosmetics.whole(s.server, "capes/${c.id}")?.let { skin to it } } } catch (e: java.io.IOException) { null }
+            try { Skins.current(this@Closeup, who)?.let { skin -> Cosmetics.whole(s.server, "capes/${c.id}")?.let { skin to it } } } catch (e: java.io.IOException) { null }
         }
     }
     val sale = c.forSale && balance != null

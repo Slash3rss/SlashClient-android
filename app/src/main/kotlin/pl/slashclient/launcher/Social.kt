@@ -259,7 +259,7 @@ class Social(val server: String, private val device: String, private val client:
                     c.outputStream.use { to -> send.inputStream().use { it.copyTo(to) } }
                 }
                 status = c.responseCode
-                data = (if (status < 400) c.inputStream else c.errorStream)?.use { i -> if (save != null && status < 400) ByteArray(0).also { save.outputStream().use { i.copyTo(it) } } else i.readBytes() } ?: ByteArray(0)
+                data = (if (status < 400) c.inputStream else c.errorStream)?.use { i -> if (save != null && status < 400) ByteArray(0).also { save.outputStream().use { Slow(i).copyTo(it) } } else i.readBytes() } ?: ByteArray(0)
             } finally {
                 c.disconnect()
             }

@@ -7,21 +7,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal fun mb(bytes: Long) = java.text.NumberFormat.getInstance().apply { maximumFractionDigits = 1 }.format(bytes / 1048576.0) + " MB"
@@ -76,13 +81,14 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
     val there = list.map { it.getString("id") }.toSet()
     var drop by remember { mutableStateOf<JSONObject?>(null) }
     var clash by remember { mutableStateOf<Profile?>(null) }
-    val here = remember(got) { Profiles.visible(this).map { it to CloudLink.of(it)?.id?.takeIf { id -> id in there } } }
+    val here = remember(got) { Profiles.visible(this).map { it to CloudLink.of(it) } }
+    var choosing by remember { mutableStateOf<Profile?>(null) }
     fun keep(p: Profile, force: Boolean) {
         progress(t("Pakuję i wysyłam…", "Packing and sending…"))
         var other = false
         work(null, after = { got.read(); if (other) clash = p }) {
             try {
-                Cloud.keep(s, p, there, limits.optLong("maxBytes"), cacheDir, Build.MODEL, force) { f -> ProfilePack.write(p, Loaders.version(this, p), false, f.outputStream(), links = ProfilePack::modrinth) }
+                Cloud.keep(s, p, there, limits.optLong("maxBytes"), cacheDir, Build.MODEL, force) { f -> Cloud.pack(this, p, f) }
                 message = t("Profil „${p.name}” jest na koncie. Pobierzesz go na komputerze i na innym telefonie.", "The profile “${p.name}” is on your account. You can get it on a PC and on another phone.")
             } catch (e: SocialError) {
                 if (e.code == "cloud_conflict") other = true else throw e
@@ -107,14 +113,22 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
     if (open) Card {
         Heading(Icon.EXPORT, t("Zapisz na koncie", "Keep on the account"))
         Note(t("Mody, ich ustawienia, opcje gry i lista serwerów. Światy zostają na telefonie.", "Mods, their settings, the game's options and the server list. Worlds stay on the phone."))
-        for ((p, id) in here) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(p.name, fontWeight = FontWeight.Bold)
-                Note("Minecraft ${p.version}")
+        for ((p, link) in here) {
+            val on = link != null && link.id in there
+            var auto by remember(got) { mutableStateOf(link?.auto == true) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, fontWeight = FontWeight.Bold)
+                    Note("Minecraft ${p.version}" + if (link == null || link.skip.isEmpty()) "" else t(" · pomijane: ${link.skip.size}", " · left out: ${link.skip.size}"))
+                    if (on && link!!.clash) Text(t("Kopia zmieniła się na innym urządzeniu.", "The copy was changed on another device."), color = Gold, fontSize = 13.sp)
+                }
+                Tool(Icon.CONFIGS, t("Co pomijać: ${p.name}", "What to leave out: ${p.name}")) { choosing = p }
+                TextButton({ keep(p, false) }) { Text(if (!on) t("Zapisz", "Keep") else t("Zaktualizuj", "Update")) }
             }
-            TextButton({ keep(p, false) }) { Text(if (id == null) t("Zapisz", "Keep") else t("Zaktualizuj", "Update")) }
+            if (on) Toggle(t("Zapisuj zmiany sam, przez Wi-Fi", "Keep changes by itself, over Wi-Fi"), auto) { auto = it; (CloudLink.of(p) ?: link!!).copy(auto = it).save(p) }
         }
     }
+    choosing?.let { p -> LeaveOut(p) { choosing = null; got.read() } }
     drop?.let { c ->
         val name = c.optString("name")
         Dialog(
@@ -128,6 +142,26 @@ private fun MainActivity.Kept(s: Social, versions: List<String>, open: Boolean, 
             t("Kopia profilu „${p.name}” zmieniła się na innym urządzeniu od ostatniego wysłania stąd. Jeśli ją zastąpisz, tamte zmiany znikną z konta. Możesz ją najpierw pobrać jako nowy profil.", "The copy of “${p.name}” was changed on another device since it was last sent from here. If you replace it, those changes are gone from the account. You can first get it as a new profile."),
             t("Zastąp", "Replace"), { clash = null; keep(p, true) }, t("Anuluj", "Cancel"), { clash = null },
         )
+    }
+}
+
+/** What of a profile stays home when it goes to the account. */
+@Composable
+private fun MainActivity.LeaveOut(p: Profile, close: () -> Unit) {
+    var skip by remember { mutableStateOf(CloudLink.of(p)?.skip.orEmpty()) }
+    val all by produceState<Map<String, List<Pair<String, Long>>>?>(null) { value = withContext(Dispatchers.IO) { ProfilePack.choices(p) } }
+    Form(t("Co zapisać z „${p.name}”", "What to keep of “${p.name}”"), t("Zapisz", "Save"), { (CloudLink.of(p) ?: CloudLink("", 0)).copy(skip = skip).save(p); close() }, close) {
+        Note(t("Wyłączone rzeczy zostają na telefonie i nie trafiają do kopii na koncie.", "What is off stays on the phone and does not go into the copy on the account."))
+        if (all == null) Note(t("Wczytuję…", "Loading…"))
+        for ((folder, files) in all.orEmpty()) {
+            if (folder.isNotEmpty()) Toggle(
+                when (folder) { "mods" -> t("Mody", "Mods"); "resourcepacks" -> t("Paczki zasobów", "Resource packs"); "shaderpacks" -> t("Shadery", "Shaders"); "config" -> t("Ustawienia modów", "Mods' settings"); else -> folder } + " (${mb(files.sumOf { it.second })})",
+                folder !in skip,
+            ) { on -> skip = if (on) skip - folder else skip + folder }
+            if (folder !in skip) for ((path, size) in files) Row(Modifier.padding(start = if (folder.isEmpty()) 0.dp else 14.dp)) {
+                Toggle(when (path) { "options.txt" -> t("Opcje gry", "The game's options"); "servers.dat" -> t("Lista serwerów", "The server list"); else -> path.substringAfter('/') } + if (size >= 100_000) " · ${mb(size)}" else "", path !in skip) { on -> skip = if (on) skip - path else skip + path }
+            }
+        }
     }
 }
 
@@ -169,7 +203,7 @@ private fun MainActivity.Codes(s: Social, progress: (String) -> Unit) {
                     message = t("Sprawdź listę plików, w których mogą być hasła, i dotknij jeszcze raz.", "Look at the list of files that may hold passwords, and tap again.")
                 } else {
                     val code = Cloud.share(s, p, limits.optLong("maxBytes"), cacheDir) { f ->
-                        ProfilePack.write(p, Loaders.version(this@Codes, p), worlds, f.outputStream(), options, servers, found.keys - allowed, ProfilePack::modrinth)
+                        ProfilePack.write(p, Loaders.version(this@Codes, p), worlds, f.outputStream(), options, servers, found.keys - allowed, links = ProfilePack::modrinth)
                     }
                     runOnUiThread { copy(code) }
                     message = t("Kod profilu „${p.name}”: ${Cloud.shown(code)}. Jest już skopiowany.", "The code of “${p.name}”: ${Cloud.shown(code)}. It is copied already.")

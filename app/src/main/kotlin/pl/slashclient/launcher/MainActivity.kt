@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -176,10 +177,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         Curse.server = Social.address(this)
         super.onCreate(state)
-        // the screen is always dark, also on a phone in light mode
+        // by the launcher's theme, whatever mode the phone is in
         if (state?.getBoolean("settings") == true) screen = Screen.SETTINGS // after a change of the scale or the language
-        SystemBarStyle.dark(0).let { enableEdgeToEdge(it, it) }
+        bars(paper.light)
         chosen = Profiles.current(this)
+        Limit.set(Settings(this).downloads)
         startSocial()
         lifecycleScope.launch(Dispatchers.IO) { Mojang.refresh(filesDir) }
         lifecycleScope.launch(Dispatchers.IO) {
@@ -198,7 +200,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(
-                darkColorScheme(primary = look.light, secondaryContainer = look.accent, background = Back, surface = Panel, onSurface = Ink, onBackground = Ink, surfaceContainerHigh = Panel),
+                (if (paper.light) lightColorScheme() else darkColorScheme()).copy(primary = look.light, surfaceTint = look.light, secondaryContainer = look.accent, background = Back, surface = Panel, onSurface = Ink, onBackground = Ink, surfaceContainerHigh = Panel),
                 typography = Typography().run { copy(bodyLarge = bodyLarge.copy(fontFamily = Outfit), bodyMedium = bodyMedium.copy(fontFamily = Outfit), labelLarge = labelLarge.copy(fontFamily = Outfit), headlineSmall = headlineSmall.copy(fontFamily = Outfit)) },
             ) { CompositionLocalProvider(LocalContentColor provides Ink) { App() } }
         }
@@ -212,8 +214,13 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun dress() {
-        look = if (Settings(this).seasonal) Look.of(LocalDate.now()) else Look.USUAL
+        look = Settings(this).run { Themes.worn(LocalDate.now(), theme, themeAccent, seasonal, season, social?.state?.value?.off.orEmpty()) }
+        if (paper.light != look.paper.light) bars(look.paper.light)
+        paper = look.paper
     }
+
+    /** The clock and the battery have to be seen on the page's colour. */
+    private fun bars(light: Boolean) = (if (light) SystemBarStyle.light(0, 0) else SystemBarStyle.dark(0)).let { enableEdgeToEdge(it, it) }
 
     /** Not while files of a profile are in use. */
     internal fun busy(): Boolean {
@@ -251,6 +258,7 @@ class MainActivity : ComponentActivity() {
             screen = Screen.BENCHMARK
         }
         playIfWaiting()
+        keepCopies()
         // Android writes down how the game ended a moment after this screen is back
         lifecycleScope.launch {
             repeat(4) {
@@ -267,6 +275,15 @@ class MainActivity : ComponentActivity() {
                 }
                 delay(1000)
             }
+        }
+    }
+
+    /** Copies on the account that the player lets the launcher keep up to date. */
+    private fun keepCopies() {
+        val s = social ?: return
+        lifecycleScope.launch {
+            delay(5000) // the game that has just ended writes its settings down
+            if (!working && !Game.running(this@MainActivity)) withContext(Dispatchers.IO) { Cloud.auto(this@MainActivity, s) }?.let { message = it }
         }
     }
 
@@ -546,7 +563,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     internal fun Nav(icon: String, title: String, on: Boolean, onClick: () -> Unit) {
         val shape = RoundedCornerShape(10.dp)
-        val fill = if (on) Brush.linearGradient(listOf(look.accent.copy(alpha = .18f), look.dark.copy(alpha = .06f))) else SolidColor(Color.White.copy(alpha = .02f))
+        val fill = if (on) Brush.linearGradient(listOf(look.accent.copy(alpha = .18f), look.dark.copy(alpha = .06f))) else SolidColor(Shine.copy(alpha = .02f))
         Row(
             Modifier.fillMaxWidth().clip(shape).background(fill).border(1.dp, if (on) look.accent.copy(alpha = .35f) else GlassEdge, shape)
                 .clickable(role = Role.Tab, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 14.dp),
@@ -560,7 +577,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     internal fun Title(text: String, size: TextUnit = 30.sp) =
-        Text(text, style = TextStyle(brush = Brush.linearGradient(.3f to Color.White, 1f to Muted), fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = size))
+        Text(text, style = TextStyle(brush = Brush.linearGradient(.3f to if (paper.light) Ink else Color.White, 1f to Muted), fontFamily = Outfit, fontWeight = FontWeight.Bold, fontSize = size))
 
     /** The main button of a panel. */
     @Composable
@@ -808,7 +825,6 @@ class MainActivity : ComponentActivity() {
         var resolution by remember { mutableIntStateOf(s.resolution) }
         var fps by remember { mutableIntStateOf(s.fps) }
         var turn by remember { mutableIntStateOf(s.look) }
-        var seasonal by remember { mutableStateOf(s.seasonal) }
         var vibration by remember { mutableStateOf(s.vibration) }
         Item(Icon.CONTROLS, t("Sterowanie", "Controls"), t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { startActivity(Intent(this@MainActivity, EditorActivity::class.java)) }
         Text(t("Zmiany działają od następnego uruchomienia gry.", "Changes work from the next start of the game."), color = Muted, fontSize = 13.sp)
@@ -829,18 +845,16 @@ class MainActivity : ComponentActivity() {
         Choice(Icon.MEMORY, t("Pamięć dla gry", "Memory for the game"), t("Zbyt duża sprawi, że Android zamknie grę w tle.", "Too much makes Android close the game in the background."), listOf(1536 to "1,5 GB", 2048 to "2 GB", 3072 to "3 GB", 4096 to "4 GB"), memory) { memory = it; s.memory = it }
         Card {
             Heading(Icon.LOOK, t("Czułość rozglądania: $turn%", "Look sensitivity: $turn%"))
-            Slider(turn.toFloat(), { turn = (it / 5).toInt() * 5 }, valueRange = 30f..250f, onValueChangeFinished = { s.look = turn }, colors = SliderDefaults.colors(look.light, look.accent, inactiveTrackColor = Color.White.copy(alpha = .1f)))
+            Slider(turn.toFloat(), { turn = (it / 5).toInt() * 5 }, valueRange = 30f..250f, onValueChangeFinished = { s.look = turn }, colors = SliderDefaults.colors(look.light, look.accent, inactiveTrackColor = Track))
             Toggle(t("Wibracja przycisków", "Button vibration"), vibration) { vibration = it; s.vibration = it }
         }
-        Card {
-            Heading(Icon.PALETTE, t("Wygląd", "Look"))
-            Toggle(t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), seasonal) { seasonal = it; s.seasonal = it; dress() }
-            Animations(s)
-        }
+        LookCard(s)
         Language(s)
         Size(s)
         BugsItem()
         UpdateSettings(s)
+        var downloads by remember { mutableStateOf(s.downloads) }
+        Choice(Icon.DOWNLOAD, t("Limit prędkości pobierania", "Download speed limit"), t("Żeby pobieranie gry i modów nie zajmowało całego internetu w domu. Działa od razu.", "So that downloading the game and mods does not take all the internet at home. Works at once."), Limit.options.map { it to if (it == 0f) t("Bez limitu", "No limit") else java.text.NumberFormat.getInstance().format(it) + " MB/s" }, downloads) { downloads = it; s.downloads = it; Limit.set(it) }
         Item(Icon.STORAGE, t("Miejsce w telefonie", "Space on the phone"), t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { screen = Screen.STORAGE }
         Card {
             var notes by remember { mutableStateOf(s.chatNotes) }
@@ -871,6 +885,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     internal fun Toggle(title: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
-        Switch(on, set, colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = .1f), uncheckedBorderColor = Color.Transparent))
+        Switch(on, set, colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track, uncheckedBorderColor = Color.Transparent))
     }
 }

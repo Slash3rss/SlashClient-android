@@ -32,7 +32,7 @@ import org.json.JSONObject
 class Rank private constructor(j: JSONObject) {
     val id: String = j.getString("id")
     val name: String = t(j.optString("name"), j.text("nameEn").ifEmpty { j.optString("name") })
-    val color = j.optString("color").takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { Color(android.graphics.Color.parseColor(it)) } ?: Color.White
+    val color = j.optString("color").takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { Color(android.graphics.Color.parseColor(it)) } ?: Ink
     val icon = j.text("icon").takeIf { Regex("/v1/ranks/[\\w-]+/logo\\.png(\\?v=[\\w.-]+)?").matches(it) }
 
     companion object {

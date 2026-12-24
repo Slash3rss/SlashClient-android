@@ -366,7 +366,7 @@ private fun MainActivity.Rich(spans: List<Article.Span>, size: TextUnit, modifie
                 } else withStyle(
                     SpanStyle(
                         fontWeight = if (s.bold) FontWeight.Bold else null, fontStyle = if (s.italic) FontStyle.Italic else null, textDecoration = if (s.struck) TextDecoration.LineThrough else null,
-                        fontFamily = if (s.code) FontFamily.Monospace else null, background = if (s.code) Color.White.copy(alpha = .08f) else Color.Unspecified,
+                        fontFamily = if (s.code) FontFamily.Monospace else null, background = if (s.code) Shine.copy(alpha = .08f) else Color.Unspecified,
                     ),
                 ) { append(s.text) }
             }

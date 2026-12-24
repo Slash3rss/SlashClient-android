@@ -30,11 +30,12 @@ object ProfilePack {
 
     /**
      * `links` finds where files can be downloaded, by their SHA-1; those it does not know go into the pack whole.
-     * For someone else the pack can go without the player's `options` and `servers`, and without the files in `skip`.
+     * For someone else the pack can go without the player's `options` and `servers`, and without the files and folders in `skip`.
+     * A copy for the `cloud` also says what was left out, so another device does not take that for deleted.
      */
-    fun write(p: Profile, loader: String, worlds: Boolean, to: OutputStream, options: Boolean = true, servers: Boolean = true, skip: Set<String> = emptySet(), links: (List<String>) -> Map<String, String>) {
+    fun write(p: Profile, loader: String, worlds: Boolean, to: OutputStream, options: Boolean = true, servers: Boolean = true, skip: Set<String> = emptySet(), cloud: Boolean = false, links: (List<String>) -> Map<String, String>) {
         // mods switched off and our own mod, which every launcher of ours adds by itself, stay home; so do they on a PC
-        val files = content.flatMap { d -> File(p.dir, d).listFiles().orEmpty().filter { !it.name.startsWith(".") && !it.name.endsWith(".disabled") && !it.name.endsWith(".part") && !it.name.startsWith("slashclient-hud") } }
+        val files = content.flatMap { d -> own(p, d) }.filter { !left(it.relativeTo(p.dir).invariantSeparatorsPath, skip) }
         val sums = files.filter { it.isFile }.associateWith(::sums)
         val urls = links(sums.values.map { it.first })
         val listed = JSONArray()
@@ -44,7 +45,7 @@ object ProfilePack {
                 zip.write(bytes)
                 zip.closeEntry()
             }
-            fun pack(f: File): Unit = f.walkTopDown().filter { it.isFile && it.name != "session.lock" && it.relativeTo(p.dir).invariantSeparatorsPath !in skip }.forEach { one ->
+            fun pack(f: File): Unit = f.walkTopDown().filter { it.isFile && it.name != "session.lock" && !left(it.relativeTo(p.dir).invariantSeparatorsPath, skip) }.forEach { one ->
                 zip.putNextEntry(ZipEntry("overrides/" + one.relativeTo(p.dir).invariantSeparatorsPath))
                 one.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
@@ -64,7 +65,7 @@ object ProfilePack {
             if (p.icon == "custom" && p.picture.exists()) pack(p.picture)
             val parts = JSONArray(content + listOfNotNull("config", "options".takeIf { options }, "servers".takeIf { servers }, "settings", "worlds".takeIf { worlds }))
             // without the memory: what is right for a phone is wrong for a PC and the other way round
-            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else p.loader.word).put("loaderVersion", if (p.plain) "" else p.loaderVersion).put("icon", p.icon).put("hud", p.kind != Profile.NO_HUD && p.kind != Profile.PLAIN).toString(2).toByteArray())
+            put(SETTINGS, JSONObject().put("format", 1).put("parts", parts).put("name", p.name).put("versionId", p.version).put("loader", if (p.plain) "vanilla" else p.loader.word).put("loaderVersion", if (p.plain) "" else p.loaderVersion).put("icon", p.icon).put("hud", p.kind != Profile.NO_HUD && p.kind != Profile.PLAIN).apply { if (cloud) put("cloudSkip", JSONArray(skip.sorted())) }.toString(2).toByteArray())
             put(
                 INDEX,
                 JSONObject().put("formatVersion", 1).put("game", "minecraft").put("versionId", "1.0.0").put("name", p.name).put("summary", t("Profil wyeksportowany z SlashClient", "Profile exported from SlashClient"))
@@ -72,6 +73,18 @@ object ProfilePack {
             )
         }
     }
+
+    private fun own(p: Profile, folder: String) = File(p.dir, folder).listFiles().orEmpty().filter { !it.name.startsWith(".") && !it.name.endsWith(".disabled") && !it.name.endsWith(".part") && !it.name.startsWith("slashclient-hud") }
+
+    /** Whether a path is left out, by itself or with a folder it is in. */
+    fun left(path: String, skip: Set<String>) = skip.isNotEmpty() && path.split('/').let { parts -> parts.indices.any { parts.take(it + 1).joinToString("/") in skip } }
+
+    /** Where everything a copy for the account carries is. */
+    fun parts(p: Profile) = (content + config + "options.txt" + "servers.dat").map { File(p.dir, it) }.filter { it.exists() }
+
+    /** What a player can leave out of the copy, by folders, each file with its size; single files are under an empty name. */
+    fun choices(p: Profile): Map<String, List<Pair<String, Long>>> = (content + config).associateWith { d -> own(p, d).sortedBy { it.name.lowercase() }.map { f -> "$d/${f.name}" to f.walkTopDown().filter { it.isFile }.sumOf { it.length() } } }
+        .filterValues { it.isNotEmpty() } + mapOf("" to listOf("options.txt", "servers.dat").map { File(p.dir, it) }.filter { it.exists() }.map { it.name to it.length() })
 
     /** Settings files of the kinds searched for secrets, as in the PC launcher's profileShare.ts. */
     private val texts = Regex("\\.(json5?|jsonc|toml|properties|cfg|conf|ini|ya?ml|txt|js|snbt)$", RegexOption.IGNORE_CASE)

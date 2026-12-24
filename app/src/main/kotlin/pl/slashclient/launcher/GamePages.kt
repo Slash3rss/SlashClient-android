@@ -332,7 +332,7 @@ internal fun MainActivity.TrimClip(s: Shot, close: () -> Unit, done: () -> Unit)
             if (count > 0) withContext(Dispatchers.IO) { try { Clip(s.file).use { c -> Gallery.small(c.frame(at.coerceAtMost(c.frames.size - 1)), 1280) } } catch (e: IOException) { null } }?.let { value = it }
         }
         fun time(frame: Float) = "%.1f s".format(frame * ms / 1000)
-        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(12.dp), Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxSize().background(Back).safeDrawingPadding().padding(12.dp), Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Tool(Icon.BACK, t("Wróć", "Back"), Ink, close)
                 Text(t("Przytnij klip", "Trim the clip"), fontWeight = FontWeight.Bold)
@@ -345,7 +345,7 @@ internal fun MainActivity.TrimClip(s: Shot, close: () -> Unit, done: () -> Unit)
                     part, { new -> at = (if (new.start != part.start) new.start else new.endInclusive).toInt(); part = new },
                     // at the very edge a drag is Android's own “back”
                     Modifier.padding(horizontal = 24.dp).systemGestureExclusion(), valueRange = 0f..(count - 1).toFloat(),
-                    colors = SliderDefaults.colors(look.light, look.accent, inactiveTrackColor = Color.White.copy(alpha = .1f)),
+                    colors = SliderDefaults.colors(look.light, look.accent, inactiveTrackColor = Track),
                 )
                 Primary(if (working) t("Chwila…", "One moment…") else t("Zapisz jako nowy klip", "Save as a new clip"), Modifier.fillMaxWidth()) {
                     // only copies a finished clip, so the game may run
