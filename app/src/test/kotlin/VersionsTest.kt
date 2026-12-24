@@ -75,6 +75,10 @@ class VersionsTest {
     fun ourModKnowsWhereItRuns() {
         assertEquals(listOf("1.21.6", "1.21.7", "1.21.8"), listOf("1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.6-rc1", "25w14a").filter { Mojang.within(it, ">=1.21.6 <1.21.9") })
         assertEquals(listOf("26.2", "26.2.1"), listOf("26.1.2", "26.2", "26.2.1", "26.20", "26.3").filter { Mojang.within(it, "~26.2") })
+        assertEquals(listOf("1.20", "1.20.1"), listOf("1.19.4", "1.20", "1.20.1", "1.20.2").filter { Mojang.within(it, ">=1.20 <=1.20.1") })
+        // its own build first, then the newest that says it runs there
+        val builds = linkedMapOf("26.1.2" to ">=26.1 <26.2", "1.21.1" to ">=1.21 <=1.21.1", "1.20.1" to "~1.20.1")
+        assertEquals(listOf("26.1.2", "26.1.2", "1.21.1", "1.20.1", null, null), listOf("26.1.2", "26.1", "1.21", "1.20.1", "1.20.2", "26.2").map { Install.buildFor(it, builds) })
         assertTrue(!Mojang.within("1.21", ""))
     }
 

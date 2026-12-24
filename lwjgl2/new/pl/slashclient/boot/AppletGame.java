@@ -16,7 +16,10 @@ public class AppletGame {
     public static void main(String[] args) throws Exception {
         Map<String, String> asked = new HashMap<>();
         for (int i = 0; i + 1 < args.length; i++) if (args[i].startsWith("--")) asked.put(args[i], args[i + 1]);
-        Map<String, String> parameters = new HashMap<>(Map.of("username", asked.get("--username"), "sessionid", asked.get("--session"), "fullscreen", "false"));
+        Map<String, String> parameters = new HashMap<>();
+        parameters.put("username", asked.get("--username"));
+        parameters.put("sessionid", asked.get("--session"));
+        parameters.put("fullscreen", "false");
         if (asked.containsKey("--server")) {
             parameters.put("server", asked.get("--server"));
             parameters.put("port", asked.getOrDefault("--port", "25565"));

@@ -6,7 +6,21 @@ import org.lwjgl.opengl.Display;
 
 /** The mouse of LWJGL 2 on GLFW's: positions count from the bottom left corner, movement adds up until it is asked for. */
 public class Mouse {
-    private record Event(int button, boolean down, int x, int y, int wheel) {}
+    private static class Event {
+        final int button, x, y, wheel;
+        final boolean down;
+        final long time = System.nanoTime();
+        /** Since the event before it. */
+        int dx, dy;
+
+        Event(int button, boolean down, int x, int y, int wheel) {
+            this.button = button;
+            this.down = down;
+            this.x = x;
+            this.y = y;
+            this.wheel = wheel;
+        }
+    }
 
     private static final ArrayDeque<Event> events = new ArrayDeque<>();
     private static Event now = new Event(-1, false, 0, 0, 0);
@@ -63,7 +77,11 @@ public class Mouse {
 
     public static boolean next() {
         Event e = events.poll();
-        if (e != null) now = e;
+        if (e != null) {
+            e.dx = e.x - now.x;
+            e.dy = e.y - now.y;
+            now = e;
+        }
         return e != null;
     }
 
@@ -81,6 +99,18 @@ public class Mouse {
 
     public static int getEventY() {
         return now.y;
+    }
+
+    public static int getEventDX() {
+        return now.dx;
+    }
+
+    public static int getEventDY() {
+        return now.dy;
+    }
+
+    public static long getEventNanoseconds() {
+        return now.time;
     }
 
     public static int getEventDWheel() {
@@ -118,6 +148,29 @@ public class Mouse {
         seenX = x = newX;
         seenY = y = newY;
     }
+
+    public static boolean isGrabbed() {
+        return GLFW.glfwGetInputMode(Display.window(), GLFW.GLFW_CURSOR) == GLFW.GLFW_CURSOR_DISABLED;
+    }
+
+    public static int getButtonCount() {
+        return buttons.length;
+    }
+
+    public static boolean hasWheel() {
+        return true;
+    }
+
+    public static String getButtonName(int button) {
+        return button < 0 || button >= buttons.length ? null : "BUTTON" + button;
+    }
+
+    public static int getButtonIndex(String name) {
+        for (int i = 0; i < buttons.length; i++) if (("BUTTON" + i).equals(name)) return i;
+        return -1;
+    }
+
+    public static void poll() {}
 
     public static void setGrabbed(boolean grabbed) {
         GLFW.glfwSetInputMode(Display.window(), GLFW.GLFW_CURSOR, grabbed ? GLFW.GLFW_CURSOR_DISABLED : GLFW.GLFW_CURSOR_NORMAL);

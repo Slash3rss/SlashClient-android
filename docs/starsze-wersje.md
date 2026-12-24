@@ -82,10 +82,22 @@ bibliotekach, więc nowa wersja działa bez aktualizacji launchera, dopóki nie 
 |---|---|
 | 1.14–1.19.4 | jary LWJGL 3.1/3.2 zamienione na 3.3.3 z naszymi bibliotekami |
 | 1.7–1.18.1 | ustawienia logu od Mojanga: bez nich wiadomość z czatu mogłaby uruchomić obcy kod (Log4Shell) |
-| 1.0–1.13.2 | bez Fabrica, więc bez modów |
+| 1.0–1.13.2 | bez Fabrica; mody ma tu tylko Forge (od 1.7.10) |
 | 1.0–1.12.2 | LWJGL 2: `lwjgl2/new` to nasze klasy okna, myszy i klawiatury nad GLFW, a `lwjgl2/more` dopisuje brakujące funkcje do źródeł LWJGL 3 |
 | 1.6–1.7.2 | gra szuka dźwięków po nazwach: `named-assets` ma dowiązania do plików z sumami |
 | 1.0–1.5.2 | aplet: startuje go `AppletGame`, a `applet.jar` zastępuje klasę Javy, która bez pulpitu odmawia pracy; dźwięki są w `resources` profilu |
+
+## Forge przed 1.17: Java 8
+
+Forge przed 1.17 nie rusza z nowszą Javą, więc aplikacja ma też Javę 8 (`jre8.zip`, z tego samego projektu co 25; rozpakowuje się dopiero
+przy pierwszym takim profilu). Startuje ją `boot8.jar` (`boot8/`), odpowiednik `boot.jar`; `lwjgl2/` też jest kompilowane dla Javy 8.
+
+| Forge | Co inaczej |
+|---|---|
+| 1.7.10–1.12.1 | stary instalator, który działa tylko w oknie: `Loaders.unpack` sam wypakowuje Forge i pobiera biblioteki z listy |
+| 1.7.10–1.12.2 | Forge przegląda wszystkie jary gry, a na klasach dla nowszej Javy w LWJGL 3 się zatrzymuje: nasz LWJGL jest poza tą listą (`slash.game`) |
+| 1.7.10–1.12.2 | okno ładowania Forge jest wyłączone (`config/splash.properties`), bo rysuje z drugiego wątku |
+| do 1.7.2 | nie ma: starsze Forge podmienia pliki w samym `client.jar` |
 
 Mod trafia też do sąsiednich wersji z jego `fabric.mod.json` (np. 1.21.6 i 1.21.7 dostają ten z 1.21.8). Wyjątek: 1.21.9, bo Fabric API
 nie ma tam `WorldRenderEvents` i gra zamykała się przy starcie.

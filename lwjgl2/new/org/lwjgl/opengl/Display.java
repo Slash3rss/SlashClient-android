@@ -92,6 +92,35 @@ public final class Display {
         GLFW.glfwPollEvents();
     }
 
+    public static void processMessages() {
+        GLFW.glfwPollEvents();
+    }
+
+    /** For Forge and its mods. */
+    public static Drawable getDrawable() {
+        return new Drawable() {
+            @Override
+            public boolean isCurrent() {
+                return GLFW.glfwGetCurrentContext() == window;
+            }
+
+            @Override
+            public void makeCurrent() {
+                GLFW.glfwMakeContextCurrent(window);
+            }
+
+            @Override
+            public void releaseContext() {
+                GLFW.glfwMakeContextCurrent(0);
+            }
+
+            @Override
+            public void destroy() {
+                Display.destroy();
+            }
+        };
+    }
+
     public static void swapBuffers() {
         GLFW.glfwSwapBuffers(window);
     }

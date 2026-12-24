@@ -92,8 +92,15 @@ object Mods {
             all += Mod(f, j.getString("id"), j.optJSONObject("metadata")?.optString("name").orEmpty().ifEmpty { j.getString("id") }, j.optString("version"), on, setOf(Loader.QUILT), needs.toSet())
         }
         for ((name, loader) in listOf("META-INF/neoforge.mods.toml" to Loader.NEOFORGE, "META-INF/mods.toml" to Loader.FORGE)) inside(f, name)?.let { all += toml(f, it, loader, on, plain) ?: return@let }
-        // libraries for these two only say what they are in the jar's manifest
-        if (all.isEmpty() && inside(f, "META-INF/MANIFEST.MF")?.contains("FMLModType") == true) return Mod(f, plain.substringBefore("-1").lowercase(), plain, "", on, setOf(Loader.FORGE, Loader.NEOFORGE))
+        // Forge before 1.13; people wrote this file by hand, and Forge itself forgives mistakes in it
+        inside(f, "mcmod.info")?.takeIf { all.isEmpty() }?.let { text ->
+            val about = try { (if (text.trim().startsWith("[")) JSONArray(text) else JSONObject(text).getJSONArray("modList")).getJSONObject(0) } catch (e: JSONException) { JSONObject() }
+            all += Mod(f, about.optString("modid").ifEmpty { plain.lowercase() }, about.optString("name").ifEmpty { plain }, about.optString("version").takeIf { "\${" !in it }.orEmpty(), on, setOf(Loader.FORGE))
+        }
+        // mods without it, and libraries for these two, only say what they are in the jar's manifest
+        val manifest = if (all.isEmpty()) inside(f, "META-INF/MANIFEST.MF").orEmpty() else ""
+        if ("FMLCorePlugin" in manifest || "TweakClass" in manifest) return Mod(f, plain.lowercase(), plain, "", on, setOf(Loader.FORGE))
+        if ("FMLModType" in manifest) return Mod(f, plain.substringBefore("-1").lowercase(), plain, "", on, setOf(Loader.FORGE, Loader.NEOFORGE))
         return all.firstOrNull()?.let { Mod(f, it.id, it.name, it.version, on, all.flatMap { m -> m.loaders }.toSet(), it.needs) }
     }
 
@@ -296,7 +303,7 @@ object Mods {
         val there = profile.copy(version = to)
         if (!there.plain && Loaders.newest(there.loader, to) == null) throw Loaders.none(there.loader, to)
         val mods = list(profile).filter { it.file.isFile }
-        if (mods.isEmpty() || Mojang.modless(to)) return Move(to, emptyList(), mods.size, emptyList(), emptyList())
+        if (mods.isEmpty() || there.plain) return Move(to, emptyList(), mods.size, emptyList(), emptyList())
         val files = mods.associateBy { sha1(it.file) }
         fun question(hashes: Collection<String>) = JSONObject().put("hashes", JSONArray(hashes)).put("algorithm", "sha1")
         val now = JSONObject(ask("/version_files", question(files.keys)))

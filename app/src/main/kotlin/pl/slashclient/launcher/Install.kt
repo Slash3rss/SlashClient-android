@@ -74,21 +74,22 @@ object Install {
     fun launch(context: Context, version: String) = JSONObject(open(context, version, "launch.json").bufferedReader().use { it.readText() })
 
     private const val HUD = "hud.txt"
-    private const val NEOFORGE_HUD = "neoforge.txt"
-    private fun with(context: Context, name: String) = own(context).filter { name in context.assets.list("versions/$it")!! }
 
     /** The version inside the app whose build of our mod also runs in this one; null when there is none. */
-    fun hud(context: Context, version: String) = with(context, HUD).let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
+    fun hud(context: Context, version: String) = own(context).filter { HUD in context.assets.list("versions/$it")!! }.let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
 
-    /** Versions for which our mod was also built for NeoForge. */
-    fun neoForge(context: Context) = with(context, NEOFORGE_HUD)
+    /** The builds of our mod for NeoForge or Forge that came with the app: version -> the versions of the game it runs in, the newest first. */
+    fun builds(context: Context, loader: Loader): Map<String, String> {
+        val all = JSONObject(context.assets.open("mod/builds.json").bufferedReader().use { it.readText() }).optJSONObject(loader.word) ?: return emptyMap()
+        return all.keys().asSequence().sortedWith(compareByDescending(versionOrder) { it }).associateWith(all::getString)
+    }
+
+    /** The one of `builds` for this version of the game: its own, else the newest that says it runs there. */
+    fun buildFor(version: String, builds: Map<String, String>) = version.takeIf { it in builds } ?: builds.entries.firstOrNull { Mojang.within(version, it.value) }?.key
 
     /** The list of our mod's parts for this version and loader; null when there is no such build. */
-    private fun hud(context: Context, version: String, loader: Loader) = when (loader) {
-        Loader.FORGE -> null
-        Loader.NEOFORGE -> if (version in neoForge(context)) "versions/$version/$NEOFORGE_HUD" else null
-        else -> hud(context, version)?.let { "versions/$it/$HUD" }
-    }
+    private fun hud(context: Context, version: String, loader: Loader) =
+        if (loader.installer) buildFor(version, builds(context, loader))?.let { "mod/${loader.word}-$it.txt" } else hud(context, version)?.let { "versions/$it/$HUD" }
 
     /** Whether the game of this profile has our mod. */
     fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && hud(context, p.version, p.loader) != null
@@ -123,7 +124,7 @@ object Install {
     fun place(files: File, profile: Profile, path: String) = File(
         if (path.startsWith("assets/") || path.startsWith("libraries/")) shared(files) else if (path == "client.jar") versionDir(files, profile.version) else profile.dir, path,
     )
-    fun javaDir(context: Context) = File(context.filesDir, "jre")
+    fun javaDir(context: Context, old: Boolean = false) = File(context.filesDir, if (old) "jre8" else "jre")
 
     /** Empty while a version that did not come with the app was not prepared. */
     internal fun listed(context: Context, version: String) =
@@ -167,7 +168,8 @@ object Install {
         val (made, todo) = missing(context, profile).partition { it.url == Loaders.MADE }
         val left = todo.sumOf { it.size }
         val total = files.sumOf { it.size }
-        val needJava = !javaReady(context)
+        val old = profile.oldJava
+        val needJava = !javaReady(context) || old && !javaReady(context, true)
         val need = left + (if (needJava) 180L shl 20 else 0) + (300L shl 20)
         if ((left > 0 || needJava) && context.filesDir.usableSpace < need) {
             throw Problem(t("Za mało miejsca: potrzeba ${need shr 20} MB, a wolne jest ${context.filesDir.usableSpace shr 20} MB.", "Not enough space: ${need shr 20} MB needed, ${context.filesDir.usableSpace shr 20} MB free."))
@@ -177,9 +179,11 @@ object Install {
             state.value = State.Working(done.get(), total)
         }
         report()
-        if (needJava) unpackJava(context)
+        if (!javaReady(context)) unpackJava(context)
+        if (old && !javaReady(context, true)) unpackJava(context, true)
         downloadAll(todo.map { it to place(context.filesDir, profile, it.path) }) { done.addAndGet(it.toLong()); report() }
         copyAsset(context, "boot.jar", File(context.filesDir, "boot.jar"))
+        if (old) copyAsset(context, "boot8.jar", File(context.filesDir, "boot8.jar"))
         if (made.isNotEmpty() || !Loaders.built(context.filesDir, profile)) {
             state.value = State.Working(0, 0, t("Instalowanie ${profile.loader.title}. Za pierwszym razem trwa to kilka minut…", "Installing ${profile.loader.title}. The first time it takes a few minutes…"))
             Loaders.install(context, profile)
@@ -194,8 +198,8 @@ object Install {
         val hud = File(dir, "mods/slashclient-hud.jar")
         // a version for which our mod was not built starts without it
         val mod = hud(context, profile.version, profile.loader)
-            // which it needs, but not on NeoForge
-            ?.takeIf { profile.loader == Loader.NEOFORGE || files.any { it.path.startsWith("mods/fabric-api-") } }
+            // which it needs, but not on NeoForge and Forge
+            ?.takeIf { profile.loader.installer || files.any { it.path.startsWith("mods/fabric-api-") } }
         if (mod != null) putHud(context.assets.open("hud.zip"), context.assets.open(mod).bufferedReader().use { it.readLines() }, hud)
         else hud.delete()
         val launch = launch(context, profile.game)
@@ -263,21 +267,21 @@ object Install {
     }
 
     /** Everything is on the phone and from this version of the app. */
-    fun ready(context: Context, profile: Profile) = profile.version in versions(context) && listed(context, profile.game).isNotEmpty() && Loaders.built(context.filesDir, profile) && javaReady(context) && marker(profile.dir).let { it.exists() && it.readText() == build(context) } &&
+    fun ready(context: Context, profile: Profile) = profile.version in versions(context) && listed(context, profile.game).isNotEmpty() && Loaders.built(context.filesDir, profile) && javaReady(context) && (!profile.oldJava || javaReady(context, true)) && marker(profile.dir).let { it.exists() && it.readText() == build(context) } &&
         missing(context, profile).isEmpty()
 
     private fun marker(dir: File) = File(dir, "installed")
     private fun build(context: Context) = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-    private fun javaReady(context: Context) = File(javaDir(context), "slash-size").let { it.exists() && it.readText() == javaSize(context) }
-    private fun javaSize(context: Context) = context.assets.openFd("jre.zip").use { it.length.toString() }
+    private fun javaReady(context: Context, old: Boolean = false) = File(javaDir(context, old), "slash-size").let { it.exists() && it.readText() == javaSize(context, old) }
+    private fun javaSize(context: Context, old: Boolean) = context.assets.openFd(javaDir(context, old).name + ".zip").use { it.length.toString() }
 
-    private fun unpackJava(context: Context) {
+    private fun unpackJava(context: Context, old: Boolean = false) {
         val fresh = File(context.filesDir, "jre.new")
         fresh.deleteRecursively()
-        unzip(context.assets.open("jre.zip"), fresh)
-        File(fresh, "slash-size").writeText(javaSize(context))
-        javaDir(context).deleteRecursively()
-        if (!fresh.renameTo(javaDir(context))) throw IOException("Java not unpacked")
+        unzip(context.assets.open(javaDir(context, old).name + ".zip"), fresh)
+        File(fresh, "slash-size").writeText(javaSize(context, old))
+        javaDir(context, old).deleteRecursively()
+        if (!fresh.renameTo(javaDir(context, old))) throw IOException("Java not unpacked")
     }
 
     private fun copyAsset(context: Context, name: String, to: File) {

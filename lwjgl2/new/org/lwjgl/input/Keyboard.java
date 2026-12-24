@@ -127,13 +127,13 @@ public class Keyboard {
     /** What a desktop sends as a letter for keys that have none; chats and text fields of old games look at it. */
     private static char letter(int key, int mods) {
         if ((mods & GLFW.GLFW_MOD_CONTROL) != 0 && key >= 'A' && key <= 'Z') return (char) (key - 'A' + 1);
-        return switch (key) {
-            case GLFW.GLFW_KEY_BACKSPACE -> '\b';
-            case GLFW.GLFW_KEY_TAB -> '\t';
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> '\r';
-            case GLFW.GLFW_KEY_ESCAPE -> 27;
-            default -> '\0';
-        };
+        switch (key) {
+            case GLFW.GLFW_KEY_BACKSPACE: return '\b';
+            case GLFW.GLFW_KEY_TAB: return '\t';
+            case GLFW.GLFW_KEY_ENTER: case GLFW.GLFW_KEY_KP_ENTER: return '\r';
+            case GLFW.GLFW_KEY_ESCAPE: return 27;
+            default: return '\0';
+        }
     }
 
     public static void create() {}

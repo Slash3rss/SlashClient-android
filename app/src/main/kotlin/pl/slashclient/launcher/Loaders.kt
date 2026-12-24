@@ -24,13 +24,16 @@ enum class Loader(val kind: String, val title: String, val mods: List<String>, v
     FABRIC("", "Fabric", listOf("fabric"), "fabric-loader", "1.14"),
     QUILT("quilt", "Quilt", listOf("quilt", "fabric"), "quilt-loader", "1.14"),
     NEOFORGE("neoforge", "NeoForge", listOf("neoforge"), "neoforge", "1.20.2"),
-    FORGE("forge", "Forge", listOf("forge"), "forge", "1.17.1");
+    FORGE("forge", "Forge", listOf("forge"), "forge", "1.7.10");
 
     /** As the server and the PC launcher call it. */
     val word = name.lowercase()
 
     /** It comes as a program that builds its own game out of Mojang's. */
     val installer get() = this == NEOFORGE || this == FORGE
+
+    /** Forge before 1.17 starts only with Java 8, which the app has besides its newest one. */
+    fun oldJava(version: String) = this == FORGE && Install.versionOrder.compare(version, "1.17") < 0
 
     /** Whether it can be there for a version at all; Loaders.newest knows for sure. */
     fun may(version: String) = Install.versionOrder.compare(version, from) >= 0 && !(installer && Mojang.snapshot(version))
@@ -142,7 +145,9 @@ object Loaders {
         // what the installer made cannot be downloaded: without it the installer runs again
         for (m in note.getJSONArray("made").objects()) all[m.getString("path")] = GameFile("- ${m.getLong("size")} ${m.getString("path")} $MADE")
         val arguments = json.optJSONObject("arguments")
-        fun own(what: String) = arguments?.optJSONArray(what)?.let { a -> (0 until a.length()).mapNotNull { a.get(it) as? String } }.orEmpty()
+        // before 1.13 they are one line, where only what starts Forge itself differs from the game's own
+        val line = json.optString("minecraftArguments").split(' ').chunked(2).filter { it[0] == "--tweakClass" }.flatten()
+        fun own(what: String) = arguments?.optJSONArray(what)?.let { a -> (0 until a.length()).mapNotNull { a.get(it) as? String } } ?: if (what == "game") line else emptyList()
         fun add(to: String, more: List<String>) = launch.getJSONArray(to).let { a -> JSONArray((0 until a.length()).map(a::getString) + more) }
         return all.values.toList() to JSONObject(launch.toString()).put("mainClass", json.getString("mainClass")).put("classpath", JSONArray(classpath.distinct()))
             .put("jvm", add("jvm", options(own("jvm"), libraries) + OURS)).put("game", add("game", own("game")))
@@ -156,6 +161,11 @@ object Loaders {
     /** Switches off the loader's own window with a progress bar. It draws from a second thread while the loader still writes its settings, and on a phone the game sometimes stopped there. */
     fun calm(p: Profile) {
         if (!p.loader.installer) return
+        // the same window of older Forge
+        if (Install.versionOrder.compare(p.version, "1.13") < 0) {
+            File(p.dir, "config/splash.properties").apply { parentFile!!.mkdirs() }.writeText("enabled=false\n")
+            return
+        }
         val file = File(p.dir, "config/fml.toml")
         val now = if (file.exists()) file.readText() else ""
         val new = calm(now)
@@ -190,12 +200,62 @@ object Loaders {
         return out.filter { "\${" !in it }
     }
 
+    private fun sha1(url: String) = text("$url.sha1").trim().take(40).lowercase()
+
+    /** Forge's installer and its SHA-1. For some games before 1.12 the game's version is in the name twice: 1.7.10-10.13.4.1614-1.7.10, 1.9-12.16.1.1938-1.9.0. */
+    private fun forge(game: String, version: String): Pair<String, String> {
+        for (end in listOf("", "-$game", "-$game.0")) {
+            val url = "$game-$version$end".let { "$FORGE/$it/forge-$it-installer.jar" }
+            try {
+                return url to sha1(url)
+            } catch (e: NotThere) {
+                // under the next name
+            }
+        }
+        throw none(Loader.FORGE, game)
+    }
+
+    /** The libraries an installer from before 1.12.2 names, where they can be and the SHA-1 it gives for some. LWJGL and its pads are ours, for Android. */
+    fun sources(profile: JSONObject): List<Triple<String, List<String>, String?>> =
+        profile.getJSONObject("versionInfo").getJSONArray("libraries").objects().filter { it.optBoolean("clientreq", true) && !it.getString("name").startsWith("org.lwjgl") && !it.getString("name").startsWith("net.java.j") }.map {
+            val (group, name, version) = it.getString("name").split(':')
+            val own = it.optString("url").trimEnd('/').replace(Regex("^https?://(files\\.minecraftforge\\.net/maven|maven\\.minecraftforge\\.net)"), "https://maven.minecraftforge.net")
+            Triple(
+                "${group.replace('.', '/')}/$name/$version/$name-$version.jar",
+                listOf(own, "https://libraries.minecraft.net", "https://maven.minecraftforge.net").filter { u -> u.startsWith("https://") }.distinct(),
+                it.optJSONArray("checksums")?.optString(0),
+            )
+        }
+
+    /** Installers from before 1.12.2 cannot run without a window. All they do is unpack Forge itself and name its libraries, without sizes, so here is the same. */
+    private fun unpack(jar: File, profile: JSONObject, libraries: File): JSONObject {
+        val install = profile.getJSONObject("install")
+        val (group, name, version) = install.getString("path").split(':')
+        val forge = "${group.replace('.', '/')}/$name/$version/$name-$version.jar"
+        val to = File(libraries, forge).apply { parentFile!!.mkdirs() }
+        val part = File("$to.part")
+        JarFile(jar).use { j -> j.getInputStream(j.getEntry(install.getString("filePath"))).use { i -> part.outputStream().use { i.copyTo(it) } } }
+        part.replace(to)
+        val all = JSONArray()
+        fun add(path: String, sha1: String, url: String) =
+            all.put(JSONObject().put("downloads", JSONObject().put("artifact", JSONObject().put("path", path).put("sha1", sha1).put("size", File(libraries, path).length()).put("url", url))))
+        add(forge, "", "")
+        for ((path, from, known) in sources(profile)) {
+            if (path == forge) continue
+            val (url, sha1) = from.firstNotNullOfOrNull { try { "$it/$path".let { url -> url to sha1(url) } } catch (e: NotThere) { null } }
+                // two parts of Scala have no .sha1 beside them
+                ?: known?.let { "${from[0]}/$path" to it } ?: throw IOException("no library: $path")
+            Install.download(GameFile("$sha1 0 $path $url"), File(libraries, path)) {}
+            add(path, sha1, url)
+        }
+        return JSONObject(profile.getJSONObject("versionInfo").toString()).put("libraries", all)
+    }
+
     /** Runs the loader's own installer. It takes Mojang's game, which is here already, and downloads the rest itself. */
     fun install(context: Context, p: Profile) {
         val files = context.filesDir
         val version = newest(p.loader, p.version) ?: throw none(p.loader, p.version)
-        val url = if (p.loader == Loader.FORGE) "$FORGE/${p.version}-$version/forge-${p.version}-$version-installer.jar" else "$NEOFORGE/$version/neoforge-$version-installer.jar"
-        val sha1 = text("$url.sha1").trim().take(40).lowercase()
+        val (url, sha1) = if (p.loader == Loader.FORGE) forge(p.version, version) else "$NEOFORGE/$version/neoforge-$version-installer.jar".let { it to sha1(it) }
         val root = File(files, "loader")
         val links = listOf(File(root, "libraries"), File(root, "versions/${p.version}/${p.version}.jar"))
         // the links go first: what they lead to is the game's
@@ -212,25 +272,28 @@ object Loaders {
             File(root, "launcher_profiles.json").writeText("""{"profiles":{}}""")
             val jar = File(root, "installer.jar")
             Install.download(GameFile("$sha1 0 installer.jar $url"), jar) {}
-            val (main, id) = JarFile(jar).use { j -> j.manifest.mainAttributes.getValue("Main-Class") to JSONObject(j.getInputStream(j.getEntry("install_profile.json")).use { String(it.readBytes()) }).getString("version") }
-            val log = File(root, "log.txt")
-            JavaService.run(
-                context, log, root,
-                listOf("-Djava.class.path=$files/boot.jar:$jar", "-Dslash.main=$main", "-Xmx1024M", "-XX:StackShadowPages=32", "-Djava.io.tmpdir=${context.cacheDir}", "-Djava.awt.headless=true"),
-                listOf("--installClient", root.path), END,
-            )
-            val json = File(root, "versions/$id/$id.json")
-            // its last step is to add itself to the list of profiles; the end of the log can be lost when the program ends
-            if (!json.exists() || id !in File(root, "launcher_profiles.json").readText()) {
-                android.util.Log.w("SlashClient", "installer: " + if (log.exists()) log.readText().takeLast(3000) else "no log")
-                throw Problem(t("Instalator ${p.loader.title} nie skończył pracy. Sprawdź internet i wolne miejsce, a potem dotknij GRAJ jeszcze raz.", "The installer of ${p.loader.title} did not finish. Check your connection and free space, then tap PLAY again."))
+            val (main, profile) = JarFile(jar).use { j -> j.manifest.mainAttributes.getValue("Main-Class") to JSONObject(j.getInputStream(j.getEntry("install_profile.json")).use { String(it.readBytes()) }) }
+            val json1 = if (profile.has("versionInfo")) unpack(jar, profile, libraries) else {
+                val id = profile.getString("version")
+                val log = File(root, "log.txt")
+                JavaService.run(
+                    context, log, root,
+                    listOf("-Djava.class.path=$files/boot.jar:$jar", "-Dslash.main=$main", "-Xmx1024M", "-XX:StackShadowPages=32", "-Djava.io.tmpdir=${context.cacheDir}", "-Djava.awt.headless=true"),
+                    listOf("--installClient", root.path), END,
+                )
+                val json = File(root, "versions/$id/$id.json")
+                // its last step is to add itself to the list of profiles; the end of the log can be lost when the program ends
+                if (!json.exists() || id !in File(root, "launcher_profiles.json").readText()) {
+                    android.util.Log.w("SlashClient", "installer: " + if (log.exists()) log.readText().takeLast(3000) else "no log")
+                    throw Problem(t("Instalator ${p.loader.title} nie skończył pracy. Sprawdź internet i wolne miejsce, a potem dotknij GRAJ jeszcze raz.", "The installer of ${p.loader.title} did not finish. Check your connection and free space, then tap PLAY again."))
+                }
+                JSONObject(json.readText())
             }
             val made = JSONArray()
             for (f in listOf("net/minecraft/client", "net/minecraftforge", "net/neoforged").flatMap { File(libraries, it).walkTopDown() }) {
                 val folder = f.parentFile!!.name
                 if (f.isFile && f.extension == "jar" && (folder == p.version || folder.startsWith("${p.version}-") || version in folder)) made.put(JSONObject().put("path", "libraries/" + f.relativeTo(libraries).invariantSeparatorsPath).put("size", f.length()))
             }
-            val json1 = JSONObject(json.readText())
             // those with an address can be downloaded again one by one
             val sources = json1.getJSONArray("libraries").objects().map { it.getJSONObject("downloads").getJSONObject("artifact") }.filter { it.optString("url").isNotEmpty() }.map { "libraries/" + it.getString("path") }.toSet()
             val note = JSONObject().put("version", version).put("json", json1).put("made", JSONArray(made.objects().filter { it.getString("path") !in sources }))

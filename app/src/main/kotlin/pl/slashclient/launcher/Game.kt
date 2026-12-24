@@ -213,18 +213,23 @@ object Game {
         if (!profile.plain) Loaders.calm(profile)
         val jars = launch.getJSONArray("classpath")
         // what an older version needs besides, from the table in tools/assets.mjs
-        fun own(what: String) = launch.getJSONArray(what).let { a -> Array(a.length()) { a.getString(it) } }
-        val classpath = (0 until jars.length()).joinToString(":", "${context.filesDir}/boot.jar:" + if (launch.optBoolean("lwjgl2")) "${context.filesDir}/lwjgl2.jar:" else "") { Install.place(context.filesDir, profile, jars.getString(it)).path }
+        val old = profile.oldJava
+        // Java 8 has no modules and stops at options about them
+        fun own(what: String) = launch.getJSONArray(what).let { a -> (0 until a.length()).map(a::getString) }.filter { !old || what == "game" || !it.startsWith("--") }.toTypedArray()
+        val lwjgl2 = launch.optBoolean("lwjgl2")
+        // Forge before 1.13 looks for mods in all the game's jars and stops at the newer classes in our LWJGL, so that one is not among them
+        val (named, apart) = (0 until jars.length()).map { Install.place(context.filesDir, profile, jars.getString(it)).path }.partition { !old || !lwjgl2 || "/org/lwjgl/" in it }
+        val classpath = (listOf("${context.filesDir}/${if (old) "boot8.jar" else "boot.jar"}") + (if (lwjgl2) listOf("${context.filesDir}/lwjgl2.jar") else emptyList()) + named).joinToString(":")
         return arrayOf(
-            log(context).path, Install.javaDir(context).path, dir.path, "pl/slashclient/boot/Main",
+            log(context).path, Install.javaDir(context, old).path, dir.path, "pl/slashclient/boot/Main",
             "-Djava.class.path=$classpath",
+            *(if (apart.isEmpty()) emptyArray() else arrayOf("-Dslash.game=" + apart.joinToString(":"))),
             "-Dslash.main=" + launch.getString("mainClass").let { if (profile.plain && "fabricmc" in it) "net.minecraft.client.main.Main" else it },
             *(if (profile.kind == Profile.NO_HUD) arrayOf("-Dfabric.debug.disableModIds=slashclient-hud") else emptyArray()),
             "-Dslash.dns=$dns",
             "-Xmx${Weak.memory(profile.weak, profile.memory.takeIf { it > 0 } ?: Settings(context).memory)}M",
             "-XX:StackShadowPages=32",
-            "--enable-native-access=ALL-UNNAMED",
-            "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+            *(if (old) emptyArray() else arrayOf("--enable-native-access=ALL-UNNAMED", "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED")),
             "-Djava.io.tmpdir=${context.cacheDir}",
             "-Djava.awt.headless=true",
             "-Djava.library.path=$libs",
@@ -239,7 +244,7 @@ object Game {
             "-DFabricMcEmu=net.minecraft.client.main.Main",
             "-Dminecraft.launcher.brand=SlashClient",
             *own("jvm"),
-            *(if (launch.optBoolean("applet")) arrayOf("--patch-module=java.desktop=${context.filesDir}/applet.jar") else emptyArray()),
+            *(if (launch.optBoolean("applet") && !old) arrayOf("--patch-module=java.desktop=${context.filesDir}/applet.jar") else emptyArray()),
             *launch.optString("log").let { if (it.isEmpty()) emptyArray() else arrayOf("-Dlog4j.configurationFile=$shared/$it", "-Dlog4j2.formatMsgNoLookups=true") },
             *bridge.toTypedArray(),
             "--",

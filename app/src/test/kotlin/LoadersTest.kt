@@ -22,7 +22,7 @@ class LoadersTest {
         assertEquals("21.1.200", Loaders.best(listOf("21.1.9", "21.1.200", "21.1.201-beta", "21.1.70")))
         assertEquals("26.4.0.34-beta", Loaders.best(listOf("26.4.0.4-beta", "26.4.0.34-beta")))
         assertEquals("0.31.0-beta.10", Loaders.best(listOf("0.31.0-beta.9", "0.31.0-beta.10")))
-        assertFalse(Loader.NEOFORGE.may("1.20.1") || Loader.FORGE.may("1.16.5") || Loader.FORGE.may("26.5-snapshot-1"))
+        assertFalse(Loader.NEOFORGE.may("1.20.1") || Loader.FORGE.may("1.7.2") || Loader.FORGE.may("26.5-snapshot-1"))
     }
 
     @Test
@@ -31,6 +31,15 @@ class LoadersTest {
             listOf("-Da=client-extra,client.jar,boot.jar", "-Dm=jna-5.17.0.jar,jna-platform-5.17.0.jar", "--module-path=/l/a.jar:/l/b.jar", "--add-modules=ALL-MODULE-PATH", "--add-opens=java.base/x=y"),
             Loaders.options(listOf("-Da=client-extra,\${version_name}.jar", "-Dm=jna-5.10.0.jar,jna-platform-5.10.0.jar", "-p", "\${library_directory}/a.jar\${classpath_separator}\${library_directory}/b.jar", "--add-modules", "ALL-MODULE-PATH", "--add-opens", "java.base/x=y", "-Dnatives=\${natives_directory}"), "/l"),
         )
+    }
+
+    @Test
+    fun oldForgeNamesItsLibraries() {
+        val profile = JSONObject("""{"versionInfo":{"libraries":[{"name":"a.b:c:1","url":"http://files.minecraftforge.net/maven/","checksums":["ab","cd"]},{"name":"d:e:2"},
+            {"name":"only:server:1","clientreq":false},{"name":"org.lwjgl.lwjgl:lwjgl:2.9.1"},{"name":"net.java.jinput:jinput:2.0.5"},{"name":"f:g:3","url":"http://other.example/"}]}}""")
+        val mojang = "https://libraries.minecraft.net"
+        val forge = "https://maven.minecraftforge.net"
+        assertEquals(listOf(Triple("a/b/c/1/c-1.jar", listOf(forge, mojang), "ab"), Triple("d/e/2/e-2.jar", listOf(mojang, forge), null), Triple("f/g/3/g-3.jar", listOf(mojang, forge), null)), Loaders.sources(profile))
     }
 
     @Test
@@ -82,6 +91,10 @@ class LoadersTest {
         jar("o", "META-INF/mods.toml" to toml.replace("\"n\"", "\"o\"").replace("type=\"optional\"", "mandatory=false"))
         jar("both", "fabric.mod.json" to """{"id":"both"}""", "META-INF/neoforge.mods.toml" to toml.replace("\"n\"", "\"both\""))
         val n = Mods.list(p).first { it.id == "n" }
+        jar("old", "mcmod.info" to """[{"modid":"jei","name":"JEI","version":"4.1"}]""")
+        jar("odd", "mcmod.info" to "[{ broken")
+        assertEquals(listOf("jei JEI 4.1 [FORGE]", "odd odd  [FORGE]"), listOf("old", "odd").map { Mods.describe(File(p.dir, "mods/$it.jar"))!!.let { m -> "${m.id} ${m.name} ${m.version} ${m.loaders}" } })
+        listOf("old", "odd").forEach { File(p.dir, "mods/$it.jar").delete() }
         assertEquals("The N  [lib] [NEOFORGE]", "${n.name} ${n.version} ${n.needs} ${n.loaders}")
         val (now, off) = Profiles.toKind(p, Loader.NEOFORGE.kind)
         assertEquals("1.21.1+neoforge", now.game)

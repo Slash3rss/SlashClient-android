@@ -24,8 +24,9 @@ data class Profile(
     val packs: Boolean = false,
 ) {
     /** The game itself, without Fabric and mods. */
-    val plain get() = kind == PLAIN || Mojang.modless(version)
+    val plain get() = Mojang.plain(kind, version)
     val loader get() = Loader.of(kind)
+    val oldJava get() = !plain && loader.oldJava(version)
 
     /** The name of its game's files: every loader builds its own on top of a version. */
     val game get() = if (plain || loader == Loader.FABRIC) version else "$version+${loader.word}"

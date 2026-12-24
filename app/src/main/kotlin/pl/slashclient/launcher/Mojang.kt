@@ -27,10 +27,13 @@ object Mojang {
     private const val LAUNCHWRAPPER = "net.minecraft.launchwrapper.Launch"
     private const val LWJGL = "3.3.3"
     private val finished = Regex("\\d+(\\.\\d+)+")
-    /** The first version with Fabric; those before play without mods. */
+    /** The first version with Fabric. */
     private const val MODS = "1.14"
 
-    fun modless(version: String) = Install.versionOrder.compare(version, MODS) < 0
+    fun modless(version: String) = Install.versionOrder.compare(version, MODS) < 0 && !Loader.FORGE.may(version)
+
+    /** Whether a profile of this kind is the game alone: before 1.14 only Forge loads mods. */
+    fun plain(kind: String, version: String) = kind == Profile.PLAIN || Loader.of(kind) != Loader.FORGE && Install.versionOrder.compare(version, MODS) < 0
 
     @Volatile private var all = emptyList<Version>()
 
@@ -106,7 +109,7 @@ object Mojang {
             val text = WebText.bytes(v.url, 4 shl 20)
             if (Install.hex(MessageDigest.getInstance("SHA-1").digest(text)) != v.sha1) throw IOException("bad hash: ${v.url}")
             val own = Install.own(context)
-            val fabric = if (modless(version) || loader.installer) null else if (loader == Loader.QUILT) Loaders.quilt(version) else try {
+            val fabric = if (Install.versionOrder.compare(version, MODS) < 0 || loader.installer) null else if (loader == Loader.QUILT) Loaders.quilt(version) else try {
                 JSONObject(String(WebText.bytes("$FABRIC/${version.replace(" ", "%20")}/${Game.loader(context, own.first())}/profile/json", 4 shl 20)))
             } catch (e: IOException) {
                 if (e !is NotThere && e.message?.startsWith("HTTP 4") != true) throw e // no connection, or their trouble
@@ -116,12 +119,12 @@ object Mojang {
                 ?.let { GameFile("${it.getJSONObject("hashes").getString("sha1")} ${it.getLong("size")} mods/${it.getString("filename")} ${it.getString("url")}") }
             val known = own.flatMap { Install.listed(context, it) }.associateBy { it.path }
             val to = dir(files, game).apply { mkdirs() }
-            val (list, launch) = describe(version, JSONObject(String(text)), fabric, api, known).let { if (loader.installer) Loaders.join(to, "${Install.shared(files)}/libraries", it, known.values) else it }
+            val (list, launch) = describe(version, JSONObject(String(text)), fabric, api, known).let { if (loader.installer) Loaders.join(to, "${Install.shared(files)}/libraries", it, if (loader.oldJava(version)) emptyList() else known.values) else it }
             fun put(name: String, what: String) = File(to, "$name.part").let { it.writeText(what); it.replace(File(to, name)) }
             put("files.txt", list.joinToString("\n") { "${it.sha1} ${it.size} ${it.path} ${it.url}" })
             put("launch.json", launch.toString())
             // when Fabric comes to a new version, the next download brings it
-            if (fabric != null || modless(version) || loader.installer) put("app", app)
+            if (fabric != null || Install.versionOrder.compare(version, MODS) < 0 || loader.installer) put("app", app)
         } catch (e: Problem) {
             throw e
         } catch (e: IOException) {
@@ -206,6 +209,7 @@ object Mojang {
         when {
             r.startsWith("~") -> version == r.drop(1) || version.startsWith(r.drop(1) + ".")
             r.startsWith(">=") -> Install.versionOrder.compare(version, r.drop(2)) >= 0
+            r.startsWith("<=") -> Install.versionOrder.compare(version, r.drop(2)) <= 0
             r.startsWith("<") -> Install.versionOrder.compare(version, r.drop(1)) < 0
             else -> false
         }

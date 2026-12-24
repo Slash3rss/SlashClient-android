@@ -1,6 +1,6 @@
 // Prepares what the app carries inside: node tools/assets.mjs <arm64-v8a|x86_64> <folder with slashclient-hud-*.jar>
 // build/assets/common/versions/<game version>: the list of its files (all pinned by hash; sounds and the like through the hash of Mojang's own index,
-// which the phone downloads) and of the parts of our mod, which lie in hud.zip once for all versions; next to it licences. build/assets/<abi>: Java.
+// which the phone downloads) and of the parts of our mod, which lie in hud.zip once for all versions; next to it licences. mod/: the same lists for every slashclient-hud-<neoforge|forge>-<version>.jar in the folder. build/assets/<abi>: Java.
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { execFileSync } from 'node:child_process';
 const [abi, mods] = process.argv.slice(2), LOADER = '0.20.1';
 // the version -> its Fabric API. Those before 26.3 want GLFW instead of SDL.
@@ -58,21 +58,7 @@ add(`assets/indexes/${v.assetIndex.id}.json`, v.assetIndex.url, v.assetIndex.sha
 const vo = `${out}/versions/${MC}`; fs.mkdirSync(vo, { recursive: true });
 fs.writeFileSync(`${vo}/files.txt`, [...files.values()].join('\n'));
 fs.writeFileSync(`${vo}/launch.json`, JSON.stringify({ mainClass: fab.mainClass, classpath: [...new Set(cp)], assetIndex: v.assetIndex.id, version: MC, jvm: fix.jvm, game: fix.game }));
-// a build of our mod into parts: where it was unpacked, null when there is none
-const unpack = (name, list) => {
-  const jar = path.resolve(mods, `slashclient-hud-${name}.jar`), dir = `${parts}/${name}`;
-  if (!fs.existsSync(jar)) return null;
-  fs.mkdirSync(dir);
-  execFileSync(`${JDK}/jar`, ['xf', jar], { cwd: dir });
-  fs.writeFileSync(`${vo}/${list}`, fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
-    const file = path.join(f.parentPath, f.name), sha = crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
-    fs.copyFileSync(file, `${parts}/all/${sha}`);
-    return `${sha} ${path.relative(dir, file).replaceAll('\\', '/')}`;
-  }).join('\n'));
-  return dir;
-};
-const dir = unpack(MC, 'hud.txt');
-if (unpack(`neoforge-${MC}`, 'neoforge.txt')) console.log(`${MC}: also for NeoForge`);
+const dir = unpack(MC, `${vo}/hud.txt`);
 if (dir) {
   // other versions of the game that this build of the mod says it runs in: the phone puts it there too
   const l = JSON.parse(fs.readFileSync(`${vo}/launch.json`, 'utf8')); l.mod = JSON.parse(fs.readFileSync(`${dir}/fabric.mod.json`, 'utf8')).depends.minecraft
@@ -81,11 +67,46 @@ if (dir) {
 } else console.log(`${MC}: no slashclient-hud-${MC}.jar, the game will start without our mod`);
 console.log(MC, files.size, 'files');
 }
+// a build of our mod into parts: where it was unpacked, null when there is none
+function unpack(name, list) {
+  const jar = path.resolve(mods, `slashclient-hud-${name}.jar`), dir = `${parts}/${name}`;
+  if (!fs.existsSync(jar)) return null;
+  fs.mkdirSync(dir);
+  execFileSync(`${JDK}/jar`, ['xf', jar], { cwd: dir });
+  fs.writeFileSync(list, fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
+    const file = path.join(f.parentPath, f.name), sha = crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+    fs.copyFileSync(file, `${parts}/all/${sha}`);
+    return `${sha} ${path.relative(dir, file).replaceAll('\\', '/')}`;
+  }).join('\n'));
+  return dir;
+}
+// "[26.2,26.3)" of a mods.toml as the phone reads versions (Mojang.within): ">=26.2 <26.3"
+function range(text) {
+  const one = /^\[([\d.]+)\]$/.exec(text), two = /^\[([\d.]+),([\d.]*)([)\]])$/.exec(text);
+  if (one) return `~${one[1]}`;
+  if (!two) throw new Error(`versions of the game "${text}"`);
+  return `>=${two[1]}` + (two[2] ? ` ${two[3] === ']' ? '<=' : '<'}${two[2]}` : '');
+}
+fs.rmSync(`${out}/mod`, { recursive: true, force: true }); fs.mkdirSync(`${out}/mod`);
+const builds = {};
+for (const f of fs.readdirSync(mods)) {
+  const [, loader, version] = /^slashclient-hud-(neoforge|forge)-([\d.]+)\.jar$/.exec(f) ?? [];
+  if (!loader) continue;
+  const dir = unpack(`${loader}-${version}`, `${out}/mod/${loader}-${version}.txt`);
+  const toml = ['neoforge.mods.toml', 'mods.toml'].map((n) => `${dir}/META-INF/${n}`).find((n) => fs.existsSync(n));
+  const game = fs.readFileSync(toml, 'utf8').split('[[').find((b) => b.startsWith('dependencies.') && /modId\s*=\s*"minecraft"/.test(b));
+  (builds[loader] ??= {})[version] = range(/versionRange\s*=\s*"([^"]+)"/.exec(game)[1]);
+}
+fs.writeFileSync(`${out}/mod/builds.json`, JSON.stringify(builds));
+console.log('our mod for other loaders:', builds);
 run(`${JDK}/jar`, 'cfM', `${out}/hud.zip`, '-C', `${parts}/all`, '.');
 console.log('hud.zip', fs.statSync(`${out}/hud.zip`).size >> 20, 'MB');
 fs.mkdirSync('build/boot', { recursive: true });
 run(`${JDK}/javac`, '--release', '25', '-d', 'build/boot', 'boot/pl/slashclient/boot/Main.java');
 run(`${JDK}/jar`, 'cf', `${out}/boot.jar`, '-C', 'build/boot', 'pl', '-C', 'boot', 'META-INF');
+fs.mkdirSync('build/boot8', { recursive: true });
+run(`${JDK}/javac`, '--release', '8', '-Xlint:-options', '-d', 'build/boot8', 'boot8/pl/slashclient/boot/Main.java');
+run(`${JDK}/jar`, 'cf', `${out}/boot8.jar`, '-C', 'build/boot8', 'pl');
 // LWJGL 2 for games before 1.13: classes of ours, and those of LWJGL 3 with what only LWJGL 2 had added at their end
 const L2 = 'build/lwjgl2', maven3 = (m, end = '') => `https://repo1.maven.org/maven2/org/lwjgl/${m}/3.3.3/${m}-3.3.3${end}.jar`;
 fs.rmSync(L2, { recursive: true, force: true }); fs.mkdirSync(`${L2}/classes`, { recursive: true });
@@ -93,7 +114,7 @@ const jars = ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal'];
 for (const m of jars) fs.writeFileSync(`${L2}/${m}.jar`, await bytes(maven3(m)));
 fs.writeFileSync(`${L2}/jsr305.jar`, await bytes('https://repo1.maven.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar'));
 const sources = [];
-for (const [m, names] of [['opengl', ['GL11', 'GL20', 'GL21', 'ARBShaderObjects', 'ARBOcclusionQuery']], ['openal', ['AL', 'AL10']]]) {
+for (const [m, names] of [['opengl', ['GL11', 'GL15', 'GL20', 'GL21', 'ARBShaderObjects', 'ARBOcclusionQuery']], ['openal', ['AL', 'AL10']]]) {
   fs.writeFileSync(`${L2}/${m}-sources.jar`, await bytes(maven3(`lwjgl-${m}`, '-sources')));
   for (const n of names) {
     const p = `org/lwjgl/${m}/${n}.java`;
@@ -104,7 +125,7 @@ for (const [m, names] of [['opengl', ['GL11', 'GL20', 'GL21', 'ARBShaderObjects'
   }
 }
 for (const f of fs.readdirSync('lwjgl2/new', { recursive: true })) if (f.endsWith('.java')) sources.push(path.join('lwjgl2/new', f));
-run(`${JDK}/javac`, '--release', '25', '-nowarn', '-encoding', 'UTF-8', '-cp', [...jars, 'jsr305'].map((j) => `${L2}/${j}.jar`).join(';'), '-d', `${L2}/classes`, ...sources);
+run(`${JDK}/javac`, '--release', '8', '-Xlint:-options', '-nowarn', '-encoding', 'UTF-8', '-cp', [...jars, 'jsr305'].map((j) => `${L2}/${j}.jar`).join(';'), '-d', `${L2}/classes`, ...sources);
 run(`${JDK}/jar`, 'cf', `${out}/lwjgl2.jar`, '-C', `${L2}/classes`, '.');
 fs.mkdirSync(`${L2}/desktop`);
 run(`${JDK}/javac`, '-nowarn', '-Xlint:-removal', '--patch-module', 'java.desktop=lwjgl2/desktop', '-d', `${L2}/desktop`, 'lwjgl2/desktop/java/applet/Applet.java');
@@ -120,6 +141,12 @@ if (!fs.existsSync(`${dir}/jre.zip`)) {
   run('bash', '-c', `xz -dc downloads/jre25-android-${arch}.tar.xz | tar xf - -C ${jre} && cd ${jre} && rm -rf bin include jmods lib/ct.sym lib/src.zip`);
   run(`${JDK}/jar`, 'cfM', `${dir}/jre.zip`, '-C', jre, '.');
 }
-text += `=== OpenJDK 25 (GPL-2.0 with the Classpath exception) · https://github.com/AngelAuraMC/angelauramc-openjdk-build ===\n\n${fs.readFileSync(`${jre}/legal/java.base/LICENSE`, 'utf8')}`;
+const jre8 = `build/jre8-${arch}`;
+if (!fs.existsSync(`${dir}/jre8.zip`)) {
+  fs.mkdirSync(jre8, { recursive: true });
+  run('bash', '-c', `xz -dc downloads/jre8-android-${arch}.tar.xz | tar xf - -C ${jre8} --exclude=./man && cd ${jre8} && rm -rf bin lib/images lib/fonts lib/jfr lib/jfr.jar lib/fontconfig*`);
+  run(`${JDK}/jar`, 'cfM', `${dir}/jre8.zip`, '-C', jre8, '.');
+}
+text += `=== OpenJDK 25 and 8 (GPL-2.0 with the Classpath exception) · https://github.com/AngelAuraMC/angelauramc-openjdk-build ===\n\n${fs.readFileSync(`${jre}/legal/java.base/LICENSE`, 'utf8')}`;
 fs.writeFileSync(`${out}/licenses.txt`, text);
 console.log(dir, fs.statSync(`${dir}/jre.zip`).size >> 20, 'MB');

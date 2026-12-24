@@ -58,15 +58,19 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
 
     // Android finds a library's dependencies only by name among those already loaded.
     void* vm = nullptr;
-    for (const char* lib : {"server/libjvm.so", "libverify.so", "libjava.so", "libjimage.so", "libnet.so", "libnio.so"}) {
-        void* handle = dlopen((home + "/lib/" + lib).c_str(), RTLD_NOW | RTLD_GLOBAL);
+    // Java 8 keeps its libraries in a folder named after the processor.
+    std::string libs = home + "/lib/";
+    bool old = false;
+    for (const char* cpu : {"aarch64/", "amd64/"}) if (!access((home + "/lib/" + cpu).c_str(), F_OK)) { libs += cpu; old = true; }
+    for (const char* lib : {"server/libjvm.so", "libverify.so", "libjava.so", old ? "libzip.so" : "libjimage.so", "libnet.so", "libnio.so"}) {
+        void* handle = dlopen((libs + lib).c_str(), RTLD_NOW | RTLD_GLOBAL);
         if (!handle) { LOG("cannot load %s: %s", lib, dlerror()); return 1; }
         if (!vm) vm = handle;
     }
     auto create = (jint(*)(JavaVM**, void**, void*))dlsym(vm, "JNI_CreateJavaVM");
     std::vector<JavaVMOption> options;
     for (auto& o : jvm) options.push_back({o.data(), nullptr});
-    JavaVMInitArgs args{JNI_VERSION_21, (jint)options.size(), options.data(), JNI_FALSE};
+    JavaVMInitArgs args{old ? JNI_VERSION_1_8 : JNI_VERSION_21, (jint)options.size(), options.data(), JNI_FALSE};
     JavaVM* java;
     JNIEnv* env;
     jint status = create(&java, (void**)&env, &args);

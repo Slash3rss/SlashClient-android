@@ -54,17 +54,19 @@ private fun kinds() = listOf(
     Triple("", t("Fabric + mod SlashClient (polecane)", "Fabric + the SlashClient mod (recommended)"), t("Mody, HUD, kosmetyki i znajomi w grze", "Mods, HUD, cosmetics and friends in the game")),
     Triple(Profile.NO_HUD, t("Fabric bez moda SlashClient", "Fabric without the SlashClient mod"), t("Tylko mody, które dodasz", "Only the mods you add")),
     Triple(Loader.NEOFORGE.kind, "NeoForge", t("Mody dla NeoForge", "Mods for NeoForge")),
-    Triple(Loader.FORGE.kind, "Forge", t("Mody dla Forge, bez moda SlashClient", "Mods for Forge, without the SlashClient mod")),
+    Triple(Loader.FORGE.kind, "Forge", t("Mody dla Forge", "Mods for Forge")),
     Triple(Loader.QUILT.kind, "Quilt", t("Mody dla Quilta i Fabrica, razem z modem SlashClient", "Mods for Quilt and Fabric, with the SlashClient mod")),
     Triple(Profile.PLAIN, t("Czysta gra (vanilla)", "The plain game (vanilla)"), t("Minecraft bez żadnych dodatków", "Minecraft with nothing added")),
 )
 
-/** Those that can be there for a version. Our mod is on NeoForge only in some, so the note there says how it is in this one. */
-private fun MainActivity.kinds(version: String) = kinds().filter { Loader.of(it.first).may(version) }.map {
-    if (it.first != Loader.NEOFORGE.kind) return@map it
-    val ours = Install.neoForge(this)
-    it.copy(third = if (version in ours) t("Mody dla NeoForge, razem z modem SlashClient", "Mods for NeoForge, with the SlashClient mod")
-    else t("Mody dla NeoForge, bez moda SlashClient", "Mods for NeoForge, without the SlashClient mod") + if (ours.isEmpty()) "" else t(" (jest na: ${ours.joinToString()})", " (it is there for: ${ours.joinToString()})"))
+/** Those that can be there for a version. Our mod is on NeoForge and Forge only in some, so the note there says how it is in this one. */
+private fun MainActivity.kinds(version: String) = kinds().filter { it.first == Profile.PLAIN || Loader.of(it.first).may(version) }.map {
+    val loader = Loader.of(it.first)
+    if (!loader.installer) return@map it
+    val builds = Install.builds(this, loader)
+    val ours = builds.keys
+    it.copy(third = it.third + if (Install.buildFor(version, builds) != null) t(", razem z modem SlashClient", ", with the SlashClient mod")
+    else t(", bez moda SlashClient", ", without the SlashClient mod") + if (ours.isEmpty()) "" else t(" (jest na: ${ours.joinToString()})", " (it is there for: ${ours.joinToString()})"))
 }
 
 /** Tells when the chosen loader has nothing for this version yet. */
@@ -120,7 +122,7 @@ internal class Draft(version: String, weak: String) {
     var faster by mutableStateOf(true)
     var memory by mutableIntStateOf(0)
     var name by mutableStateOf<String?>(null)
-    val plain get() = kind == Profile.PLAIN || Mojang.modless(version)
+    val plain get() = Mojang.plain(kind, version)
     val usual get() = "Minecraft $version"
 }
 
@@ -130,7 +132,7 @@ internal fun MainActivity.draft() = Draft(
 
 @Composable
 private fun MainActivity.GameStep(d: Draft, versions: List<String>) {
-    Versions(versions, d.version) { v -> d.version = v; if (kinds(v).none { it.first == d.kind }) d.kind = "" }
+    Versions(versions, d.version) { v -> d.version = v; if (kinds(v).none { it.first == d.kind }) d.kind = if (Loader.FABRIC.may(v)) "" else Profile.PLAIN }
     if (!Mojang.modless(d.version)) {
         Label(t("Rodzaj gry", "Kind of game"))
         Tiles(kinds(d.version), d.kind) { d.kind = it }
@@ -297,7 +299,7 @@ internal fun MainActivity.MoreOptions(p: Profile, versions: List<String>, change
     val asChosen = t("Wybrane w launcherze", "The one chosen in the launcher")
     Pick(t("Konto w tym profilu", "Account in this profile"), own?.label ?: asChosen, Modifier.fillMaxWidth(), listOf(asChosen to { change(p.copy(account = "")) }) + accounts.map { a -> a.label to { change(p.copy(account = a.uuid)) } })
     if (!Mojang.modless(p.version)) kinds().let { all ->
-        Pick(t("Rodzaj gry", "Kind of game"), all.first { it.first == p.kind }.second, Modifier.fillMaxWidth(), kinds(p.version).map { (kind, title) -> title to {
+        Pick(t("Rodzaj gry", "Kind of game"), all.first { it.first == if (p.plain) Profile.PLAIN else p.kind }.second, Modifier.fillMaxWidth(), kinds(p.version).map { (kind, title) -> title to {
             var now: Profile? = null
             work(null, after = { now?.let(change); round++ }) {
                 val (to, off) = Profiles.toKind(p, kind)

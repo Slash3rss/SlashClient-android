@@ -18,6 +18,9 @@ get mesa https://gitlab.freedesktop.org/mesa/mesa.git 4a433b82f7c88ebecda1af6b1d
 # our own driver for phones whose Adreno driver is too old: tools/turnip.sh builds Mesa's, libadrenotools loads it
 get libadrenotools https://github.com/bylaws/libadrenotools 8fae8ce254dfc1344527e05301e43f37dea2df80
 git -C third_party/libadrenotools submodule update -q --init --depth 1
+for a in arm64 x86_64; do gh release download download_jre8 -R AngelAuraMC/angelauramc-openjdk-build -p jre8-android-$a.tar.xz -D downloads --clobber; done # for Forge before 1.17
+echo "9a59124d9791957d55c68be664ab76831f336cf2e1e1cd4414220c6fdbf0e06d downloads/jre8-android-arm64.tar.xz
+b1fbcef4965c17925894febe8216d089c6dd47b37950b5f945a89616443c1d0e downloads/jre8-android-x86_64.tar.xz" | sha256sum -c
 for a in arm64 x86_64; do gh release download download_jre25 -R AngelAuraMC/angelauramc-openjdk-build -p jre25-android-$a.tar.xz -D downloads --clobber; done
 echo "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37 downloads/jre25-android-arm64.tar.xz
 7fca862ee1b2d5fe23cd9c9c3d9b7ad3c241947ad1a6cc9464ef2e674867105d downloads/jre25-android-x86_64.tar.xz" | sha256sum -c

@@ -12,3 +12,10 @@
     public static void glUniformMatrix2(int location, boolean transpose, FloatBuffer values) { glUniformMatrix2fv(location, transpose, values); }
     public static void glUniformMatrix3(int location, boolean transpose, FloatBuffer values) { glUniformMatrix3fv(location, transpose, values); }
     public static void glUniformMatrix4(int location, boolean transpose, FloatBuffer values) { glUniformMatrix4fv(location, transpose, values); }
+    public static int glGetProgram(int program, int name) { return glGetProgrami(program, name); }
+    public static int glGetShader(int shader, int name) { return glGetShaderi(shader, name); }
+    public static void glGetProgram(int program, int name, IntBuffer values) { glGetProgramiv(program, name, values); }
+    public static void glGetShader(int shader, int name, IntBuffer values) { glGetShaderiv(shader, name, values); }
+    public static void glGetUniform(int program, int location, FloatBuffer values) { glGetUniformfv(program, location, values); }
+    public static void glGetUniform(int program, int location, IntBuffer values) { glGetUniformiv(program, location, values); }
+    public static void glVertexAttribPointer(int index, int size, boolean normalized, int stride, FloatBuffer pointer) { glVertexAttribPointer(index, size, GL11.GL_FLOAT, normalized, stride, pointer); }
