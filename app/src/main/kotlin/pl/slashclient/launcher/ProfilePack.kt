@@ -26,7 +26,7 @@ object ProfilePack {
     private val config = listOf("config", "defaultconfigs", "kubejs", "scripts")
 
     /** What the launcher itself keeps in a profile's folder; a file from someone else has no say in it. */
-    private val launchers = setOf("profile.json", "modrinth.json", "installed", CloudLink.FILE)
+    private val launchers = setOf("profile.json", "modrinth.json", "installed", CloudLink.FILE, Modpacks.FILE, Hands.FILE)
 
     /**
      * `links` finds where files can be downloaded, by their SHA-1; those it does not know go into the pack whole.

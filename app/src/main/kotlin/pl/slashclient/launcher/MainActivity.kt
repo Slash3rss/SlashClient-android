@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(state: Bundle?) {
+        Curse.server = Social.address(this)
         super.onCreate(state)
         // the screen is always dark, also on a phone in light mode
         if (state?.getBoolean("settings") == true) screen = Screen.SETTINGS // after a change of the scale or the language

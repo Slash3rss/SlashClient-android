@@ -155,7 +155,7 @@ class Snapshot(val dir: File, val at: Long, val label: String, val version: Stri
 object Snapshots {
     const val FOLDER = "snapshots"
     private const val MOST = 5
-    private val parts = listOf("mods", "config", "defaultconfigs", "kubejs", "scripts", "modrinth.json")
+    private val parts = listOf("mods", "config", "defaultconfigs", "kubejs", "scripts", "modrinth.json", Modpacks.FILE, Hands.FILE)
 
     fun list(p: Profile): List<Snapshot> = File(p.dir, FOLDER).listFiles().orEmpty().mapNotNull { d ->
         try {

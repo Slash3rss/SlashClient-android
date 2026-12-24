@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -313,6 +314,7 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
         Tool(Icon.IMAGE, t("Własny obrazek", "Your own picture"), if (p.icon == "custom") look.light else Muted) { pick.launch(arrayOf("image/*")) }
     }
     Memory(p.memory) { change(p.copy(memory = it)) }
+    PackOf(p, versions, change)
     MoreOptions(p, versions, change)
     Toggle(if (weight > 0) t("Kopia i plik razem ze światami (${weight shr 20} MB)", "Copy and file with the worlds (${weight shr 20} MB)") else t("Kopia i plik razem ze światami", "Copy and file with the worlds"), worlds) { worlds = it }
     Item(Icon.COPY, t("Zrób kopię profilu", "Make a copy of the profile"), t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
@@ -357,36 +359,40 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     var asked by remember { mutableStateOf("") }
     var pages by remember { mutableIntStateOf(1) }
     var found by remember { mutableStateOf<List<Found>?>(null) }
-    var trouble by remember { mutableStateOf(false) }
-    var remove by remember { mutableStateOf<Mod?>(null) }
+    var remove by remember { mutableStateOf<List<Mod>>(emptyList()) }
+    var leaving by remember { mutableStateOf<Leaving?>(null) }
+    // null while the player is not picking a few at once
+    var marked by remember(place, kind) { mutableStateOf<Set<String>?>(null) }
+    var curse by remember { mutableStateOf(false) }
+    var trouble by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf("") }
     val games = if (kind == Kind.MODPACKS) remember { Install.releases(this@ModsPage).filterNot(Mojang::modless) } else listOf(version)
-    LaunchedEffect(asked, pages, version, kind, profile.kind) {
-        trouble = false
+    LaunchedEffect(asked, pages, version, kind, profile.kind, curse) {
+        trouble = null
         if (pages == 1) found = null
         try {
-            val more = withContext(Dispatchers.IO) { Mods.search(asked, kind, games, (pages - 1) * 20, kind.loaders(profile)) }
+            val more = withContext(Dispatchers.IO) { Mods.search(asked, kind, games, (pages - 1) * 20, kind.loaders(profile), curse) }
             found = (found.orEmpty() + more).distinctBy { it.project }
         } catch (e: IOException) {
-            trouble = true
+            trouble = if (e is Problem) e.message else t("Nie udało się połączyć. Sprawdź internet i szukaj jeszcze raz.", "No connection. Check your internet and search again.")
         }
     }
     Awake()
     /** A modpack becomes a new profile, which is then the chosen one and has the pack's picture. */
-    fun unpack(icon: String = "", get: (File) -> Unit) {
+    fun unpack(icon: String = "", from: () -> Modpacks.Origin? = { null }, get: (File) -> Unit) {
         var made: Profile? = null
         progress = ""
         work(null, after = {
             made?.let {
                 choose(it)
                 screen = MainActivity.Screen.HOME
-                message = t("Paczka jest w nowym profilu „${it.name}”. Dotknij GRAJ.", "The modpack is in a new profile, “${it.name}”. Tap PLAY.")
+                message = t("Paczka jest w nowym profilu „${it.name}”. Dotknij GRAJ.", "The modpack is in a new profile, “${it.name}”. Tap PLAY.") + if (Hands.of(it).isEmpty()) "" else waiting
             }
         }) {
             val pack = File(cacheDir, "pack.mrpack")
             try {
                 get(pack)
-                made = Modpacks.install(filesDir, pack, Install.versions(this@ModsPage)) { done, all -> progress = t(" ${done shr 20} z ${all shr 20} MB", " ${done shr 20} of ${all shr 20} MB") }
+                made = Modpacks.install(filesDir, pack, Install.versions(this@ModsPage), from() ?: Mods.known(pack)) { done, all -> progress = megabytes(done, all) }
                 if (icon.isNotEmpty()) try {
                     val picture = WebText.bytes(icon, 4 shl 20)
                     saveIcon(made!!) { picture.inputStream() }
@@ -398,6 +404,16 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                 pack.delete()
             }
         }
+    }
+    fun away(these: List<Mod>, delete: Boolean, others: List<Mod> = emptyList()) = work(null, after = { round++; marked = null }) {
+        others.forEach { Mods.turn(it, false) }
+        these.forEach { if (delete) it.file.deleteRecursively() else Mods.turn(it, false) }
+    }
+    /** Switches off or deletes; first asks when others need these, and before a delete always. */
+    fun leave(these: List<Mod>, delete: Boolean) {
+        val broken = if (kind == Kind.MODS) Mods.dependent(mods, these.filter { it.on }) else emptyList()
+        if (these.isEmpty()) return
+        if (broken.isNotEmpty()) leaving = Leaving(these, delete, broken) else if (delete) remove = these else away(these, false)
     }
     fun update(list: List<Update>) = work(t("Zaktualizowano.", "Updated."), after = { round++ }) {
         for (u in list) {
@@ -444,11 +460,36 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         color = Muted, fontSize = 13.sp,
     )
     if (kind == Kind.DATAPACKS && into.size > 1) Choice(Icon.WORLDS, t("Świat", "World"), null, into.map { it to it.name }, world) { if (!working) picked = it }
+    if (place != null && kind != Kind.MODPACKS) HandsCard(place, round) { round++ }
     if (installed && mods.isEmpty() && place != null) Text(t("Nic tu jeszcze nie ma. Znajdziesz coś w „Przeglądaj” albo dodasz z pliku.", "Nothing here yet. Find something under “Browse” or add a file."), color = Muted)
     if (installed && mods.isNotEmpty()) Card {
         Heading(when (kind) { Kind.PACKS -> Icon.PALETTE; Kind.SHADERS -> Icon.SHADER; Kind.DATAPACKS -> Icon.DATAPACK; else -> Icon.MODS }, t("Zainstalowane", "Installed"))
         val due = updates.orEmpty().filter { u -> mods.any { it.key == u.file } }
-        for (m in mods) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val some = marked
+        if (mods.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (some == null) TextButton({ marked = emptySet() }) { Text(t("Zaznacz kilka", "Pick a few")) }
+            else {
+                TextButton({ marked = if (some.size == mods.size) emptySet() else mods.map { it.key }.toSet() }) { Text(if (some.size == mods.size) t("Odznacz wszystkie", "Unpick all") else t("Zaznacz wszystkie", "Pick all")) }
+                TextButton({ marked = null }) { Text(t("Gotowe", "Done"), color = Muted) }
+            }
+        }
+        if (some != null) {
+            val these = mods.filter { it.key in some }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(t("Zaznaczone: ${these.size}", "Picked: ${these.size}"), color = Muted)
+                if (these.isNotEmpty()) {
+                    if (kind == Kind.MODS) TextButton({ work(null, after = { round++; marked = null }) { these.filter { !it.on }.forEach { Mods.turn(it, true) } } }) { Text(t("Włącz", "Switch on")) }
+                    if (kind == Kind.MODS) TextButton({ leave(these.filter { it.on }, false) }) { Text(t("Wyłącz", "Switch off")) }
+                    TextButton({ leave(these, true) }) { Text(t("Usuń", "Delete"), color = Bad) }
+                }
+            }
+        }
+        for (m in mods) if (some != null) Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { marked = if (m.key in some) some - m.key else some + m.key }.semantics { selected = m.key in some }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Checkbox(m.key in some, null, Modifier.padding(10.dp))
+            Text(m.name, color = if (m.on) Ink else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val u = due.firstOrNull { it.file == m.key }
             Column(Modifier.weight(1f)) {
                 Text(m.name, fontWeight = FontWeight.Bold, color = if (m.on) Ink else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -456,35 +497,45 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
                 else if (m.version.isNotEmpty()) Text(m.version, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (u != null) Tool(Icon.UPDATE, t("Aktualizuj: ${m.name}", "Update: ${m.name}"), look.light) { update(listOf(u)) }
-            Tool(Icon.DELETE, t("Usuń: ${m.name}", "Delete: ${m.name}")) { remove = m }
+            Tool(Icon.DELETE, t("Usuń: ${m.name}", "Delete: ${m.name}")) { leave(listOf(m), true) }
             if (kind == Kind.MODS) Switch(
-                m.on, { on -> work(null, after = { round++ }) { Mods.turn(m, on) } }, Modifier.semantics { contentDescription = m.name },
+                m.on, { on -> if (on) work(null, after = { round++ }) { Mods.turn(m, true) } else leave(listOf(m), false) }, Modifier.semantics { contentDescription = m.name },
                 colors = SwitchDefaults.colors(Color.White, look.accent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = .1f), uncheckedBorderColor = Color.Transparent),
             )
         }
         if (due.isNotEmpty()) Primary(t("Aktualizuj wszystkie (${due.size})", "Update all (${due.size})"), Modifier.fillMaxWidth()) { update(due) }
-        else if (updates != null) Text(t("Wszystko, co jest na Modrinth, masz w najnowszej wersji.", "Everything that is on Modrinth is up to date."), color = Muted, fontSize = 13.sp)
+        else if (updates != null) Text(t("Wszystko, co launcher zna, masz w najnowszej wersji.", "Everything the launcher knows is up to date."), color = Muted, fontSize = 13.sp)
         else Item(Icon.UPDATE, t("Sprawdź aktualizacje", "Check for updates"), t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) { work(null) { updates = Mods.updates(place!!, kind) } }
         if (working) Text(t("Chwila…", "One moment…"), color = look.light)
     }
+    if (installed && kind == Kind.MODS && mods.isNotEmpty() && !profile.plain) CheckMods(profile, round) { round++ }
     val (from, note) = when (kind) {
         Kind.MODS -> t("Dodaj mod z pliku", "Add a mod from a file") to t("Plik .jar z telefonu", "A .jar file on the phone")
         Kind.PACKS -> t("Dodaj paczkę z pliku", "Add a pack from a file") to t("Plik .zip z telefonu", "A .zip file on the phone")
         Kind.SHADERS -> t("Dodaj shader z pliku", "Add a shader from a file") to t("Plik .zip z telefonu", "A .zip file on the phone")
         Kind.DATAPACKS -> t("Dodaj datapack z pliku", "Add a datapack from a file") to t("Plik .zip z telefonu", "A .zip file on the phone")
-        Kind.MODPACKS -> t("Wczytaj paczkę z pliku", "Open a modpack file") to t("Plik .mrpack z telefonu", "A .mrpack file on the phone")
+        Kind.MODPACKS -> t("Wczytaj paczkę z pliku", "Open a modpack file") to t("Plik .mrpack albo .zip z CurseForge", "An .mrpack file, or a .zip from CurseForge")
     }
     if (kind == Kind.MODPACKS || installed && place != null) Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
-    /** Without a version chosen by the player it is the newest one that fits. */
-    fun add(f: Found, version: org.json.JSONObject? = null) {
-        if (kind == Kind.MODPACKS) unpack(f.icon) { pack ->
+    fun unpackVersion(f: Found, version: org.json.JSONObject?) {
+        var from: Modpacks.Origin? = null
+        unpack(f.icon, { from }) { pack ->
             val v = version ?: Mods.versions(f.project, kind, games, kind.loaders(profile)).let { all ->
                 // authors also update their packs for older games, so the newest file is not always for the newest game
                 Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games)
             } ?: throw Problem(t("Ta paczka nie ma wersji dla Minecrafta ${span(games)}.", "This pack has no version for Minecraft ${span(games)}."))
-            Mods.download(v, pack, kind.end)
+            if (Curse.byHand(v)) throw Problem(t("Autor pozwala pobrać tę paczkę tylko ze strony CurseForge. Pobierz ją tam i dodaj przez „Wczytaj paczkę z pliku”.", "The author lets you download this pack only from CurseForge's page. Get it there and add it with “Open a modpack file”."))
+            from = Modpacks.Origin.of(v, f.title)
+            Mods.download(v, pack, if (Curse.has(f.project)) ".zip" else kind.end)
         }
-        else work(t("Dodano: ${f.title}.", "Added: ${f.title}."), after = { round++ }) { Mods.install(cacheDir, place!!, kind, f.project, version?.let { Mods.chosen(place, f.project, it) }, sharing()) }
+    }
+    /** Without a version chosen by the player it is the newest one that fits. */
+    fun add(f: Found, version: org.json.JSONObject? = null) {
+        if (kind == Kind.MODPACKS) unpackVersion(f, version)
+        else work(null, after = { round++ }) {
+            val hands = Mods.install(cacheDir, place!!, kind, f.project, version?.let { Mods.chosen(place, f.project, it) }, sharing())
+            message = if (hands.isEmpty()) t("Dodano: ${f.title}.", "Added: ${f.title}.") else t("Autor pozwala pobrać to tylko ze strony CurseForge: ", "The author lets you download this only from CurseForge's page: ") + hands.joinToString { it.title } + t(". Zrobisz to na górze tej strony.", ". You can do it at the top of this page.")
+        }
     }
     var choosing by remember(place, kind) { mutableStateOf<Found?>(null) }
     choosing?.let { f -> Versions(f, kind, games, { choosing = null }) { choosing = null; add(f, it) } }
@@ -509,11 +560,12 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     val named by produceState(emptyList<Found>(), liked.map { it.key }) { value = withContext(Dispatchers.IO) { try { Mods.named(liked.map { it.key }) } catch (e: IOException) { emptyList() } } }
     if (asked.isBlank() && !installed) PopularCard(named) { f -> liked.firstOrNull { it.key == f.project }?.let { Result(f, it.who) } }
     if (!installed) Card {
-        Heading(Icon.SEARCH, t("Szukaj na Modrinth", "Search on Modrinth"))
+        Heading(Icon.SEARCH, t("Szukaj", "Search"))
+        Chips(listOf(false to "Modrinth", true to "CurseForge"), curse) { pages = 1; curse = it }
         Field(query, t("Nazwa", "Name"), onDone = { pages = 1; asked = query }) { query = it }
         val list = found
         when {
-            trouble -> Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet i szukaj jeszcze raz.", "Modrinth could not be reached. Check your connection and search again."), color = Bad)
+            trouble != null -> Text(trouble!!, color = Bad)
             list == null -> Text(t("Szukam…", "Searching…"), color = Muted)
             list.isEmpty() -> Text(t("Nic nie znaleziono dla Minecrafta ${span(games)}.", "Nothing found for Minecraft ${span(games)}."), color = Muted)
         }
@@ -521,9 +573,11 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         for (f in list.orEmpty()) Result(f)
         if (list != null && list.size >= pages * 20 - 1) Item(Icon.DOWN, t("Pokaż więcej", "Show more"), "") { pages++ }
     }
-    remove?.let { m ->
-        Dialog(t("Usunąć z profilu?", "Delete from the profile?"), m.name, t("Usuń", "Delete"), { remove = null; work(null, after = { round++ }) { m.file.deleteRecursively() } }, t("Anuluj", "Cancel"), { remove = null })
-    }
+    if (remove.isNotEmpty()) Dialog(
+        t("Usunąć z profilu?", "Delete from the profile?"), remove.take(12).joinToString("\n") { it.name } + if (remove.size > 12) t("\n…i jeszcze ${remove.size - 12}", "\n…and ${remove.size - 12} more") else "",
+        t("Usuń", "Delete"), { val these = remove; remove = emptyList(); away(these, true) }, t("Anuluj", "Cancel"), { remove = emptyList() },
+    )
+    leaving?.let { l -> LeavingDialog(l, { leaving = null }) { others -> away(l.mods, l.delete, if (others) l.broken else emptyList()) } }
 }
 
 /** Versions of the game in a sentence; `games` go from the newest. */
@@ -531,7 +585,7 @@ private fun span(games: List<String>) = if (games.size > 1) "${games.last()}–$
 
 /** Every version of a project that works with these versions of the game. */
 @Composable
-private fun MainActivity.Versions(f: Found, kind: Kind, games: List<String>, close: () -> Unit, pick: (org.json.JSONObject) -> Unit) {
+internal fun MainActivity.Versions(f: Found, kind: Kind, games: List<String>, close: () -> Unit, pick: (org.json.JSONObject) -> Unit) {
     var trouble by remember { mutableStateOf(false) }
     var asked by remember { mutableStateOf("") }
     val list by produceState<List<org.json.JSONObject>?>(null) {
@@ -542,7 +596,7 @@ private fun MainActivity.Versions(f: Found, kind: Kind, games: List<String>, clo
         title = { Text(t("Wersje: ${f.title}", "Versions: ${f.title}"), fontWeight = FontWeight.Bold) },
         text = {
             val all = list
-            if (trouble) Text(t("Nie udało się połączyć z Modrinth. Sprawdź internet.", "Modrinth could not be reached. Check your connection."), color = Bad)
+            if (trouble) Text(t("Nie udało się połączyć. Sprawdź internet.", "No connection. Check your internet."), color = Bad)
             else if (all == null) Text(t("Wczytuję…", "Loading…"), color = Muted)
             else if (all.isEmpty()) Text(t("Brak wersji dla Minecrafta ${span(games)}.", "No version for Minecraft ${span(games)}."), color = Muted)
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

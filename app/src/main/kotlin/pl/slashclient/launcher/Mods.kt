@@ -47,6 +47,8 @@ object Mods {
     private const val API = "https://api.modrinth.com/v2"
     const val FABRIC_API = "P7dR8mSH"
     const val OFF = ".disabled"
+    /** The same mod on both sites; the launcher brings its own. */
+    val fabricApi = setOf(FABRIC_API, Curse.FABRIC_API)
 
     /** Mods the launcher itself puts in every profile; a second copy would stop the game. */
     val oursIds = setOf("fabric-api", "fabric", "slashclient-hud", "slashclient_hud")
@@ -104,11 +106,13 @@ object Mods {
         return all.firstOrNull()?.let { Mod(f, it.id, it.name, it.version, on, all.flatMap { m -> m.loaders }.toSet(), it.needs) }
     }
 
+    /** The [[parts]] of a mods.toml, and one setting out of a part. */
+    fun parts(text: String) = text.lines().map { it.trim() }.filter { !it.startsWith("#") }.joinToString("\n").split(Regex("(?m)^(?=\\[\\[)"))
+    fun value(part: String, name: String) = Regex("(?m)^$name\\s*=\\s*(?:\"([^\"\n]*)\"|'([^'\n]*)'|(\\w+))").find(part)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }.orEmpty()
+
     /** What is needed out of a mods.toml, which is all written in short lines: name = "value". */
     fun toml(f: File, text: String, loader: Loader, on: Boolean, plain: String): Mod? {
-        val lines = text.lines().map { it.trim() }.filter { !it.startsWith("#") }.joinToString("\n")
-        fun value(part: String, name: String) = Regex("(?m)^$name\\s*=\\s*(?:\"([^\"\n]*)\"|'([^'\n]*)'|(\\w+))").find(part)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }.orEmpty()
-        val parts = lines.split(Regex("(?m)^(?=\\[\\[)"))
+        val parts = parts(text)
         val about = parts.firstOrNull { it.startsWith("[[mods]]") } ?: return null
         val id = value(about, "modId").ifEmpty { return null }
         val needs = parts.filter { it.startsWith("[[dependencies") && value(it, "mandatory") != "false" && value(it, "type").lowercase().let { t -> t.isEmpty() || t == "required" } }.map { value(it, "modId") }
@@ -131,6 +135,19 @@ object Mods {
     /** Those of `mods` that do not start without the mods called `gone`. */
     fun stranded(mods: List<Mod>, gone: Set<String>) = mods.filter { m -> m.needs.any { it in gone } }
 
+    /** All that stops working without these, also through one another. */
+    fun dependent(mods: List<Mod>, leaving: List<Mod>): List<Mod> {
+        val out = mutableListOf<Mod>()
+        var next = leaving
+        while (next.isNotEmpty()) {
+            val left = mods.filter { it.on && it !in leaving && it !in out }
+            // the same mod in another file still does the job
+            next = stranded(left, next.map { it.id }.filter { id -> left.none { it.id == id } }.toSet())
+            out += next
+        }
+        return out
+    }
+
     fun turn(m: Mod, on: Boolean) = m.file.replace(File(m.file.parentFile, m.key + if (on) "" else OFF))
 
     /** Puts a checked file in the profile, in place of any older one of the same mod and of the one called `old`. Returns its Mod.key. */
@@ -146,6 +163,34 @@ object Mods {
         part.replace(to)
         if (!keep) before.filter { it.file != to }.forEach { it.file.delete() }
         return key
+    }
+
+    /** Files the player got from CurseForge's page go where they were missing; each is known by its sum. Returns how many fitted. */
+    fun byHand(cache: File, profile: Profile, files: List<() -> InputStream>): Int {
+        var fitted = 0
+        for (open in files) {
+            val part = File(cache, "added.part")
+            try {
+                open().use { i -> part.outputStream().use { i.copyTo(it) } }
+                val sum = sha1(part)
+                val hand = Hands.of(profile).firstOrNull { it.sha1 == sum } ?: continue
+                val kind = Kind.entries.firstOrNull { it.folder == hand.folder && it != Kind.MODPACKS } ?: continue
+                val named = File(cache, "added${kind.end}")
+                part.replace(named)
+                try {
+                    val m = describe(named, kind) ?: Mod(named, "", hand.name, "", true)
+                    val key = put(profile, kind, named, m, hand.name)
+                    remember(profile, mapOf(hand.project to if (kind == Kind.MODS) m.id else key))
+                } finally {
+                    named.delete()
+                }
+                Hands.save(profile, Hands.of(profile).filter { it.sha1 != sum })
+                fitted++
+            } finally {
+                part.delete()
+            }
+        }
+        return fitted
     }
 
     /** Adds a file the player picked. */
@@ -169,7 +214,8 @@ object Mods {
         else -> t("To nie jest mod do Minecrafta.", "This is not a Minecraft mod.")
     })
 
-    fun search(query: String, kind: Kind, versions: List<String>, offset: Int = 0, loaders: List<String> = listOf(kind.loader)): List<Found> {
+    fun search(query: String, kind: Kind, versions: List<String>, offset: Int = 0, loaders: List<String> = listOf(kind.loader), curse: Boolean = false): List<Found> {
+        if (curse) return Curse.search(query, kind, versions, offset, loaders)
         val facets = JSONArray().put(JSONArray().put("project_type:${kind.type}")).put(JSONArray(versions.map { "versions:$it" }))
         if (kind != Kind.PACKS && kind != Kind.SHADERS) facets.put(JSONArray(loaders.map { "categories:$it" }))
         val hits = JSONObject(ask("/search?query=${enc(query)}&facets=${enc(facets.toString())}&limit=20&offset=$offset&index=${if (query.isBlank()) "downloads" else "relevance"}")).getJSONArray("hits")
@@ -179,9 +225,12 @@ object Mods {
 
     /** What these projects are, for the ones that friends use; in the order asked. */
     fun named(projects: List<String>): List<Found> {
-        if (projects.isEmpty()) return emptyList()
-        val all = JSONArray(ask("/projects?ids=${enc(JSONArray(projects).toString())}")).objects().associateBy { it.getString("id") }
-        return projects.mapNotNull(all::get).map { Found(it.getString("id"), it.getString("title"), it.optString("description"), "", it.text("icon_url"), it.optLong("downloads")) }
+        val (curse, modrinth) = projects.partition(Curse::has)
+        val all = (if (modrinth.isEmpty()) emptyList() else JSONArray(ask("/projects?ids=${enc(JSONArray(modrinth).toString())}")).objects())
+            .map { Found(it.getString("id"), it.getString("title"), it.optString("description"), "", it.text("icon_url"), it.optLong("downloads")) }
+        // without one of the sites there is still what the other has
+        val more = try { Curse.named(curse) } catch (e: IOException) { emptyList() } catch (e: Problem) { emptyList() }
+        return (all + more).associateBy { it.project }.let { found -> projects.mapNotNull(found::get) }
     }
 
     /** Modrinth projects added from here: project -> the mod's id or the pack's file name. */
@@ -210,7 +259,7 @@ object Mods {
     }
 
     /** Versions of a project for these versions of the game, the newest first. */
-    fun versions(project: String, kind: Kind, games: List<String>, loaders: List<String> = listOf(kind.loader)): List<JSONObject> =
+    fun versions(project: String, kind: Kind, games: List<String>, loaders: List<String> = listOf(kind.loader)): List<JSONObject> = if (Curse.has(project)) Curse.versions(project, kind, games, loaders) else
         JSONArray(ask("/project/$project/version?game_versions=${enc(JSONArray(games).toString())}&loaders=${enc(JSONArray(loaders).toString())}")).objects()
 
     /** Those for a version of the game typed whole, or with the typed words in their numbers. */
@@ -237,22 +286,25 @@ object Mods {
     /**
      * Downloads the newest fitting version (or the one of an update) with the mods it needs, and puts them in place only when
      * all are here. Until then the player has what they had. `sharing`: the profiles whose packs these are.
+     * Returns what only the player can download; the profile remembers it (Hands).
      */
     @Synchronized
-    fun install(cache: File, profile: Profile, kind: Kind, project: String, update: Update? = null, sharing: List<Profile> = listOf(profile)) {
+    fun install(cache: File, profile: Profile, kind: Kind, project: String, update: Update? = null, sharing: List<Profile> = listOf(profile)): List<Hand> {
         val work = File(cache, "mods").apply { deleteRecursively(); mkdirs() }
         try {
             val queue = ArrayDeque(listOf(project))
-            val seen = mutableSetOf(FABRIC_API) + projects(profile) - project
+            val seen = fabricApi + projects(profile) - project
             val done = seen.toMutableSet()
             val ready = mutableListOf<Triple<String, File, String>>()
+            val hands = mutableListOf<Hand>()
             while (queue.isNotEmpty()) {
                 val id = queue.removeFirst()
                 if (!done.add(id)) continue
                 val v = (if (id == project) update?.version else null) ?: versions(id, kind, listOf(profile.version), kind.loaders(profile)).firstOrNull()
                     ?: throw Problem(t("Potrzebny plik nie ma wersji dla: ${profile.about}.", "A file this needs has no version for ${profile.about}."))
                 val part = File(work, "${ready.size}${kind.end}")
-                ready.add(Triple(id, part, download(v, part, kind.end)))
+                if (Curse.byHand(v)) hands += Curse.hand(v, kind.folder)
+                else ready.add(Triple(id, part, download(v, part, kind.end)))
                 if (kind == Kind.MODS) v.getJSONArray("dependencies").objects().filter { it.optString("dependency_type") == "required" && !it.isNull("project_id") }.forEach { queue.add(it.getString("project_id")) }
             }
             val checked = ready.map { (id, part, name) -> Triple(id, describe(part, kind) ?: throw notOne(kind), name) }
@@ -267,6 +319,8 @@ object Mods {
                 if (kind == Kind.PACKS && update != null && key != update.file) sharing.filter { it.version == profile.version }.forEach { keepOn(it, update.file, key) }
             }
             remember(profile, known)
+            Hands.add(profile, hands)
+            return hands
         } finally {
             work.deleteRecursively()
         }
@@ -295,7 +349,33 @@ object Mods {
             val new = JSONObject(ask("/version_files/update", question(these).put("loaders", JSONArray(kind.loaders(profile))).put("game_versions", JSONArray(listOf(profile.version))).put("version_types", JSONArray(steps.take(i + 1)))))
             for (h in these) new.optJSONObject(h)?.let { if (it.getString("id") != now.getJSONObject(h).getString("id")) out.add(Update(files.getValue(h).key, it.getString("project_id"), it)) }
         }
+        for ((h, project) in curse(profile, kind, files.filterKeys { !now.has(it) })) {
+            val all = Curse.versions(project, kind, listOf(profile.version), kind.loaders(profile))
+            newer(all, h)?.let { out.add(Update(files.getValue(h).key, project, it)) }
+        }
         return out
+    }
+
+    /** The pack a file from the phone is, when it is one from Modrinth; without a connection it stays unknown. */
+    fun known(pack: File): Modpacks.Origin? = try {
+        val sum = sha1(pack)
+        JSONObject(ask("/version_files", JSONObject().put("hashes", JSONArray(listOf(sum))).put("algorithm", "sha1"))).optJSONObject(sum)?.let { v -> Modpacks.Origin.of(v, named(listOf(v.getString("project_id"))).firstOrNull()?.title.orEmpty()) }
+    } catch (e: IOException) {
+        null
+    }
+
+    /** Which of these files came from CurseForge, by their sums, with their projects there. */
+    private fun curse(profile: Profile, kind: Kind, files: Map<String, Mod>): Map<String, String> {
+        val from = added(profile).let { j -> j.keys().asSequence().filter(Curse::has).associateBy { j.optString(it) } }
+        return files.mapNotNull { (h, m) -> from[if (kind == Kind.MODS) m.id else m.key]?.let { h to it } }.toMap()
+    }
+
+    /** A version newer than the file with this sum and at least as finished; `all` go from the newest. A file so old that it is not among them gets the newest release. */
+    fun newer(all: List<JSONObject>, sha1: String): JSONObject? {
+        val steps = listOf("release", "beta", "alpha")
+        val at = all.indexOfFirst { it.optString("sha1") == sha1 }
+        val step = if (at < 0) 0 else steps.indexOf(all[at].getString("version_type"))
+        return (if (at < 0) all else all.take(at)).firstOrNull { steps.indexOf(it.getString("version_type")) <= step && !Curse.byHand(it) }
     }
 
     /** What each mod has for another version of the game: like updates(), but what fits it already stays. */
@@ -307,7 +387,7 @@ object Mods {
         val files = mods.associateBy { sha1(it.file) }
         fun question(hashes: Collection<String>) = JSONObject().put("hashes", JSONArray(hashes)).put("algorithm", "sha1")
         val now = JSONObject(ask("/version_files", question(files.keys)))
-        val (known, unknown) = files.keys.partition(now::has)
+        val (known, strange) = files.keys.partition(now::has)
         val (fine, others) = known.partition { h -> now.getJSONObject(h).getJSONArray("game_versions").let { a -> (0 until a.length()).any { a.getString(it) == to } } }
         val ready = mutableMapOf<String, JSONObject>()
         // a beta only for what has no finished version yet
@@ -317,9 +397,19 @@ object Mods {
             val new = JSONObject(ask("/version_files/update", question(left).put("loaders", JSONArray(Kind.MODS.loaders(profile))).put("game_versions", JSONArray(listOf(to))).put("version_types", JSONArray(types))))
             for (h in left) new.optJSONObject(h)?.let { ready[h] = it }
         }
+        // those from CurseForge, which Modrinth does not know
+        val curse = curse(profile, Kind.MODS, files.filterKeys { it in strange })
+        var same = 0
+        val none = mutableListOf<String>()
+        for ((h, project) in curse) {
+            val all = Curse.versions(project, Kind.MODS, listOf(to), Kind.MODS.loaders(profile))
+            val new = all.filterNot(Curse::byHand)
+            if (all.any { it.optString("sha1") == h }) same++
+            else (new.firstOrNull { it.getString("version_type") == "release" } ?: new.firstOrNull())?.let { ready[h] = it } ?: none.add(h)
+        }
         return Move(
-            to, ready.map { (h, v) -> Update(files.getValue(h).key, v.getString("project_id"), v) }, fine.size,
-            (others - ready.keys).map(files::getValue), unknown.map(files::getValue),
+            to, ready.map { (h, v) -> Update(files.getValue(h).key, v.getString("project_id"), v) }, fine.size + same,
+            (others - ready.keys + none).map(files::getValue), (strange - curse.keys).map(files::getValue),
         )
     }
 
@@ -340,7 +430,7 @@ object Mods {
         }
     }
 
-    private fun sha1(f: File): String {
+    fun sha1(f: File): String {
         val sha = MessageDigest.getInstance("SHA-1")
         f.inputStream().use { i -> val b = ByteArray(64 * 1024); while (true) { val n = i.read(b); if (n < 0) break; sha.update(b, 0, n) } }
         return Install.hex(sha.digest())

@@ -17,14 +17,21 @@ import org.json.JSONObject
 
 // ---- "Popular among friends": what friends who share it use (friendsPopular.ts on a PC and on the server)
 
-/** A mod or a pack (`key` is its Modrinth project), or a server (`key` is its address). */
+/** A mod or a pack (`key` is its project, as in Found), or a server (`key` is its address). */
 class Popular(val key: String, val type: String, val name: String, val count: Int, private val friends: List<String>) {
     /** "Ola, Kuba and 2 more". */
     val who get() = friends.joinToString() + (count - friends.size).let { if (it > 0) t(" i $it innych", " and $it more") else "" }
 
     companion object {
         /** Empty also when the server has no such lists or the admin turned them off. */
-        fun content(j: JSONObject) = read(j, "content").filter { it.optString("source") == "modrinth" && Regex("[A-Za-z0-9]{8}").matches(it.text("id")) }.map { of(it, it.text("id")) }
+        fun content(j: JSONObject) = read(j, "content").mapNotNull { c ->
+            val id = c.text("id")
+            when (c.optString("source")) {
+                "modrinth" -> id.takeIf(Regex("[A-Za-z0-9]{8}")::matches)
+                "curseforge" -> id.takeIf(Regex("\\d{1,10}")::matches)?.let { Curse.MARK + it }
+                else -> null
+            }?.let { of(c, it) }
+        }
         fun servers(j: JSONObject) = read(j, "servers").filter { Regex("[\\w.-]{1,253}(:\\d{1,5})?").matches(it.text("address")) }.map { of(it, it.text("address")) }
 
         private fun read(j: JSONObject, name: String) = if (j.optBoolean("enabled")) j.optJSONArray(name).rows() else emptyList()
