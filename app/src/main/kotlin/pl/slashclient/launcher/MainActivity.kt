@@ -81,6 +81,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -790,11 +792,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    internal fun Item(icon: String, title: String, note: String, onClick: () -> Unit) = Row(
+    internal fun Item(icon: String, title: String, note: String, picture: ImageBitmap? = null, onClick: () -> Unit) = Row(
         Modifier.fillMaxWidth().glass().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(22.dp), Alignment.Center) { Icon(icon, look.light, 18.sp) }
+        if (picture != null) Image(picture, null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)), filterQuality = FilterQuality.None)
+        else Box(Modifier.width(22.dp), Alignment.Center) { Icon(icon, look.light, 18.sp) }
         Column {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(note, color = Muted, fontSize = 13.sp)

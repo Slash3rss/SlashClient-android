@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
+import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -312,5 +314,18 @@ internal fun MainActivity.ComeBack() {
     }
     val p = place ?: return
     if (account == null || !ready || starting) return
-    Item(if (p.server != null) Icon.SERVERS else Icon.WORLDS, t("Wróć do gry", "Back to the game"), if (p.server != null) t("${p.server} · serwer", "${p.server} · server") else t("${p.world} · świat", "${p.world} · world")) { play(p.arguments) }
+    // the server's own icon or the world's picture; the usual icon until it comes and when there is none
+    val picture = key(chosen, p.server, p.world) {
+        if (p.server != null) live(p.server, 0)?.icon
+        else produceState<ImageBitmap?>(null, round) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    File(profile.dir, "saves/${p.world}/icon.png").takeIf { it.exists() }?.readBytes()?.let(Pictures::decode)
+                } catch (e: IOException) {
+                    null
+                }
+            }
+        }.value
+    }
+    Item(if (p.server != null) Icon.SERVERS else Icon.WORLDS, t("Wróć do gry", "Back to the game"), if (p.server != null) t("${p.server} · serwer", "${p.server} · server") else t("${p.world} · świat", "${p.world} · world"), picture) { play(p.arguments) }
 }
