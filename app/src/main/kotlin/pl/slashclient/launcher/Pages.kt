@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.net.URL
 import kotlin.math.max
@@ -96,7 +97,7 @@ internal fun Remote(url: String, modifier: Modifier) {
         value = withContext(Dispatchers.IO) {
             try {
                 if (url.startsWith("https://")) URL(url).openStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap() else null
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 null
             }
         }
@@ -153,8 +154,8 @@ internal fun <T> MainActivity.Chips(options: List<Pair<T, String>>, chosen: T, p
 internal fun MainActivity.nameOf(uri: Uri) = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
 
 /** A picked picture as the profile's icon: its middle, small, like on a PC. */
-private fun MainActivity.saveIcon(p: Profile, uri: Uri) {
-    fun <T> read(how: (InputStream) -> T) = contentResolver.openInputStream(uri)!!.use(how)
+private fun saveIcon(p: Profile, open: () -> InputStream) {
+    fun <T> read(how: (InputStream) -> T) = open().use(how)
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     read { BitmapFactory.decodeStream(it, null, size) }
     val side = min(size.outWidth, size.outHeight)
@@ -292,7 +293,7 @@ private fun MainActivity.ProfileEditor(p: Profile, versions: List<String>, chang
     val weight by produceState(0L) { value = withContext(Dispatchers.IO) { Storage.size(File(p.dir, "saves")) } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         // the change comes after the file is in place, so the new picture shows at once
-        if (uri != null) work(null, always = true) { saveIcon(p, uri); runOnUiThread { change(p.copy(icon = "custom")) } }
+        if (uri != null) work(null, always = true) { saveIcon(p) { contentResolver.openInputStream(uri)!! }; runOnUiThread { change(p.copy(icon = "custom")) } }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) work(t("Profil zapisany do pliku.", "The profile was saved to a file.")) {
@@ -366,13 +367,13 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
         try {
             val more = withContext(Dispatchers.IO) { Mods.search(asked, kind, games, (pages - 1) * 20, kind.loaders(profile)) }
             found = (found.orEmpty() + more).distinctBy { it.project }
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             trouble = true
         }
     }
     Awake()
-    /** A modpack becomes a new profile, which is then the chosen one. */
-    fun unpack(get: (File) -> Unit) {
+    /** A modpack becomes a new profile, which is then the chosen one and has the pack's picture. */
+    fun unpack(icon: String = "", get: (File) -> Unit) {
         var made: Profile? = null
         progress = ""
         work(null, after = {
@@ -386,6 +387,13 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
             try {
                 get(pack)
                 made = Modpacks.install(filesDir, pack, Install.versions(this@ModsPage)) { done, all -> progress = t(" ${done shr 20} z ${all shr 20} MB", " ${done shr 20} of ${all shr 20} MB") }
+                if (icon.isNotEmpty()) try {
+                    val picture = WebText.bytes(icon, 4 shl 20)
+                    saveIcon(made!!) { picture.inputStream() }
+                    made = Profiles.save(made!!.copy(icon = "custom"))
+                } catch (e: IOException) {
+                    android.util.Log.i("SlashClient", "icon: $e") // the pack works without it
+                }
             } finally {
                 pack.delete()
             }
@@ -469,7 +477,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     if (kind == Kind.MODPACKS || installed && place != null) Item(Icon.IMPORT, from, note) { pick.launch(arrayOf("*/*")) }
     /** Without a version chosen by the player it is the newest one that fits. */
     fun add(f: Found, version: org.json.JSONObject? = null) {
-        if (kind == Kind.MODPACKS) unpack { pack ->
+        if (kind == Kind.MODPACKS) unpack(f.icon) { pack ->
             val v = version ?: Mods.versions(f.project, kind, games, kind.loaders(profile)).let { all ->
                 // authors also update their packs for older games, so the newest file is not always for the newest game
                 Mods.forNewest(all.filter { it.optString("version_type") == "release" }, games) ?: Mods.forNewest(all, games)
@@ -498,7 +506,7 @@ internal fun MainActivity.ModsPage() = Page(t("Mody", "Mods")) {
     }
     // only while looking around: a search has its own answers
     val liked = popular(Popular::content).filter { it.type == kind.type }
-    val named by produceState(emptyList<Found>(), liked.map { it.key }) { value = withContext(Dispatchers.IO) { try { Mods.named(liked.map { it.key }) } catch (e: java.io.IOException) { emptyList() } } }
+    val named by produceState(emptyList<Found>(), liked.map { it.key }) { value = withContext(Dispatchers.IO) { try { Mods.named(liked.map { it.key }) } catch (e: IOException) { emptyList() } } }
     if (asked.isBlank() && !installed) PopularCard(named) { f -> liked.firstOrNull { it.key == f.project }?.let { Result(f, it.who) } }
     if (!installed) Card {
         Heading(Icon.SEARCH, t("Szukaj na Modrinth", "Search on Modrinth"))
@@ -527,7 +535,7 @@ private fun MainActivity.Versions(f: Found, kind: Kind, games: List<String>, clo
     var trouble by remember { mutableStateOf(false) }
     var asked by remember { mutableStateOf("") }
     val list by produceState<List<org.json.JSONObject>?>(null) {
-        try { value = withContext(Dispatchers.IO) { Mods.versions(f.project, kind, games, kind.loaders(profile)) } } catch (e: java.io.IOException) { trouble = true }
+        try { value = withContext(Dispatchers.IO) { Mods.versions(f.project, kind, games, kind.loaders(profile)) } } catch (e: IOException) { trouble = true }
     }
     AlertDialog(
         close, containerColor = Panel, shape = RoundedCornerShape(16.dp),
@@ -582,13 +590,13 @@ private fun MainActivity.SkinOf(who: Account?) {
         note = try {
             if (who != null) worn = withContext(Dispatchers.IO) { Skins.current(who) }
             if (who == null) t("Zaloguj się, żeby zobaczyć swój skin.", "Sign in to see your skin.") else t("To konto ma domyślny skin.", "This account has the default skin.")
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             t("Nie udało się wczytać skina. Sprawdź internet.", "Your skin could not be loaded. Check your connection.")
         }
         // without them the page still works, so a failure here only leaves the capes out
         if (who != null && !who.offline) try {
             capes = withContext(Dispatchers.IO) { Accounts.fresh(this@SkinOf)?.takeIf { it.uuid == who.uuid }?.let(Skins::capes).orEmpty() }
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             android.util.Log.w("SlashClient", "capes", e)
         }
     }
