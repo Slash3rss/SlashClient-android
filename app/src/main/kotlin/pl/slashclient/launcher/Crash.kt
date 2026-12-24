@@ -3,6 +3,7 @@ package pl.slashclient.launcher
 /** Why the game stopped, in words for the player, read from its log. Nothing leaves the phone. */
 object Crash {
     private val loaders = setOf("fabricloader", "fabric-loader")
+    private val quilt = Regex("requires version [^\\n]+ of (?:fabricloader|quilt_loader), but only wrong versions? ")
     // Fabric Loader's own sentences about mods that do not fit; {name} is as "mod 'Sodium' (sodium)", or only an id for a mod that is not here
     private const val MOD = "mod '([^'\\n]+)' \\([\\w-]+\\) \\S+"
     private const val OTHER = "(?:mod )?(?:'([^'\\n]+)' \\(([\\w-]+)\\)|([\\w-]+))"
@@ -13,7 +14,7 @@ object Crash {
 
     /** Null when the log does not say anything we know. */
     fun explain(log: String, pinned: Boolean = false): String? {
-        if (pinned && needs.findAll(log).any { m -> m.groupValues[4].ifEmpty { m.groupValues[5] } in loaders }) return t(
+        if (pinned && (quilt.containsMatchIn(log) || needs.findAll(log).any { m -> m.groupValues[4].ifEmpty { m.groupValues[5] } in loaders })) return t(
             "Mody potrzebują nowszej wersji loadera niż ta, którą masz wybraną. Wejdź w Profile, dotknij ołówka przy tym profilu i ustaw wersję loadera na „Najnowsza”.",
             "The mods need a newer loader than the one you chose. Go to Profiles, tap the pencil at this profile and set the loader's version to “Newest”.",
         )

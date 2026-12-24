@@ -188,5 +188,7 @@ class PackTest {
         val log = "\t - Mod 'Lithium' (lithium) 0.26.6+mc26.3 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.19.4!"
         assertTrue("Lithium" in Crash.explain(log)!!)
         assertFalse("Lithium" in Crash.explain(log, pinned = true)!!)
+        val quilt = "SlashClient requires version [0.19.5, \u221e) of fabricloader, but only wrong versions are present:"
+        assertEquals(Crash.explain(log, pinned = true), Crash.explain(quilt, pinned = true))
     }
 }
