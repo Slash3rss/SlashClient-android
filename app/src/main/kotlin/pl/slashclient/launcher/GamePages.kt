@@ -272,7 +272,7 @@ internal fun MainActivity.KeysPage() = Page(t("Konflikty klawiszy", "Key conflic
         when {
             all.isEmpty() -> t("Profil „${p.name}” nie ma jeszcze zapisanych klawiszy. Pojawią się po pierwszym uruchomieniu gry.", "The profile “${p.name}” has no saved keys yet. They will be here after the first start of the game.")
             clashes.isEmpty() -> t("Żadne dwie czynności nie mają tego samego klawisza.", "No two actions have the same key.")
-            else -> t("Pierwsza czynność zostaje na swoim klawiszu, a pozostałe dostaną wolne. Naciśniesz je na klawiaturze podłączonej do telefonu; przyciski na ekranie działają jak dotąd.", "The first action keeps its key and the others get free ones. Press them on a keyboard connected to the phone; the buttons on the screen work as before.") +
+            else -> t("Czynności ze strzałką dostaną wolne klawisze, pozostałe zostaną na swoich. Naciśniesz je na klawiaturze podłączonej do telefonu; przyciski na ekranie działają jak dotąd.", "Actions with an arrow get free keys, the others keep theirs. Press them on a keyboard connected to the phone; the buttons on the screen work as before.") +
                 if (p.shared) t(" Ten profil ma wspólne ustawienia gry, więc zmiana obejmie też inne.", " This profile has common game settings, so others change too.") else ""
         },
         color = Muted, fontSize = 13.sp,

@@ -9,7 +9,7 @@ import org.json.JSONObject
 /** One `key_…` line of options.txt; Forge adds a modifier to it ("SHIFT"), and "" is none. */
 class Bind(val action: String, val key: String, val modifier: String)
 
-/** Actions on the same key: the first one stays, the others can move. */
+/** Actions on the same key: those of the game and of our mod stay, or else the first one; the others can move. */
 class Clash(val key: String, val modifier: String, val actions: List<String>)
 
 /** Two actions of the game or of mods on one key, found and fixed as in keybinds.ts of the PC launcher. */
@@ -33,6 +33,9 @@ object Keybinds {
 
     private fun games(action: String) = action in names || action.startsWith("key.debug.")
 
+    /** The buttons on the screen press the usual keys of the game and of our mod, so those never move. */
+    private fun stays(action: String) = games(action) || action.startsWith("key.slashclient-hud.")
+
     /** Only matter while watching, and Mojang itself put them on the keys of others. */
     private val watching = setOf("key.spectatorHotbar", "key.spectatorOutlines", "key.toggleSpectatorShaderEffects")
 
@@ -43,18 +46,18 @@ object Keybinds {
 
     fun clashes(all: List<Bind>): List<Clash> = all.filter { it.key != "key.keyboard.unknown" && !withF3(it.action) }.groupBy { it.key to it.modifier }.mapNotNull { (where, list) ->
         val actions = list.map { it.action }.let { l -> if (l.all(::games)) l - watching else l }
-        // the buttons on the screen press the usual keys of the game and of our mod, so those two stay where they are
-        if (actions.size < 2) null else Clash(where.first, where.second, actions.sortedBy { if (games(it)) 0 else if (it.startsWith("key.slashclient-hud.")) 1 else 2 })
+        // the game and our mod share a few keys on purpose, like C
+        if (actions.size < 2 || actions.all(::stays)) null else Clash(where.first, where.second, actions.sortedBy { if (games(it)) 0 else if (stays(it)) 1 else 2 })
     }
 
     /** Keys to move to, the handiest first. */
     private val candidates = ("kjhuiyzvbnmrgoxcplf".map { "$it" } + listOf(6, 7, 8, 9, 10, 12).map { "f$it" } + (0..9).map { "keypad.$it" } +
         listOf("left.bracket", "right.bracket", "semicolon", "apostrophe", "comma", "period", "minus", "equal", "grave.accent", "insert", "home", "page.up", "page.down", "end")).map { "key.keyboard.$it" }
 
-    /** A free key of its own for every action but the first of each clash. */
+    /** A free key of its own for every action that can move. */
     fun fixes(all: List<Bind>, clashes: List<Clash> = clashes(all)): Map<String, String> {
         val used = all.filter { !withF3(it.action) }.map { it.key }.toSet()
-        return clashes.flatMap { it.actions.drop(1) }.zip(candidates.filter { it !in used }).toMap()
+        return clashes.flatMap { it.actions.drop(1).filterNot(::stays) }.zip(candidates.filter { it !in used }).toMap()
     }
 
     /** options.txt with these actions on new keys; every other line stays to the letter. */

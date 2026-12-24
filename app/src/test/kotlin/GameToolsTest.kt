@@ -120,6 +120,10 @@ class GameToolsTest {
         assertEquals(mapOf("key.map.open" to "key.keyboard.k"), to)
         assertEquals(text.replace("key.map.open:key.keyboard.m", "key.map.open:key.keyboard.k"), Keybinds.move(text, to))
         assertEquals("key_a:key.keyboard.k:NONE", Keybinds.move("key_a:key.keyboard.m:SHIFT", mapOf("a" to "key.keyboard.k")))
+        // C as it is in a real pack: the button on the screen presses it for our zoom, so only the other mod's moves
+        val c = Keybinds.read("key_key.saveToolbarActivator:key.keyboard.c\nkey_key.slashclient-hud.zoom:key.keyboard.c\n")
+        assertEquals(0, Keybinds.clashes(c).size)
+        assertEquals(setOf("zoomify.key.zoom"), Keybinds.fixes(c + Bind("zoomify.key.zoom", "key.keyboard.c", "")).keys)
         assertEquals("Num 5", Keybinds.keyName("key.keyboard.keypad.5"))
         assertEquals("mod: open map", Keybinds.actionName("key.mod.open_map", emptyMap()))
         assertFalse(Keybinds.readable("1.12.2"))
