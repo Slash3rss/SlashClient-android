@@ -134,6 +134,7 @@ internal fun MainActivity.GalleryPage() {
                 color = Muted, fontSize = 13.sp,
             )
         }
+        if (chats?.signedIn == true) item(span = { GridItemSpan(maxLineSpan) }) { MyLinks() }
         items(shots.orEmpty(), key = { it.file.path }) { s ->
             val name = (if (s.clip) t("Klip, ", "Clip, ") else t("Zrzut ekranu, ", "Screenshot, ")) + day(s.at)
             val picture by produceState<Bitmap?>(null, s.file) { value = withContext(Dispatchers.IO) { Gallery.picture(s, 300) } }
@@ -152,6 +153,7 @@ internal fun MainActivity.GalleryPage() {
                     Text(day(s.at), Modifier.weight(1f), color = Muted, fontSize = 13.sp)
                     if (!s.clip && chats?.signedIn == true && chats.pictures) Tool(Icon.SEND, t("Wyślij na czacie", "Send in a chat"), Ink) { sending = s }
                     Tool(Icon.SHARE, t("Udostępnij", "Share"), Ink) { Gallery.share(this@GalleryPage, s) }
+                    LinkTool(s)
                     Tool(Icon.DELETE, t("Usuń", "Delete"), Ink) { remove = s }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Show(s) }

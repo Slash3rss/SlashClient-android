@@ -36,6 +36,8 @@ class Me(j: JSONObject) : Person(j) {
     /** As the server gave it, for the game. */
     val raw = j
     val showServer = j.optBoolean("showServer")
+    /** What signs in to the account: discord, google, github, microsoft, minecraft. */
+    val providers = j.optJSONArray("providers").words()
     val minecraft = j.optJSONArray("minecraft")?.objects().orEmpty().map { it.getString("uuid") to it.optString("name") }
     /** When the nick can be changed again (0: now); null when players cannot change it here. */
     val nickAt = if (j.isNull("handleChangeAt")) null else j.optLong("handleChangeAt")
@@ -185,6 +187,7 @@ class Social(val server: String, private val device: String, private val client:
     val communities = Communities(this)
     val clans = Clans(this)
     val parties = Parties(this)
+    val logins = Logins(this)
 
     init {
         synchronized(kept) { state.update { it.copy(signedIn = token() != null, status = kept.optString("status", "online")) } }
@@ -307,7 +310,7 @@ class Social(val server: String, private val device: String, private val client:
     /** Only a server run for tests takes it. */
     fun signInTest(name: String) = signedIn(call("POST", "/v1/auth/dev", JSONObject().put("name", name), false))
 
-    private fun signedIn(res: JSONObject) {
+    internal fun signedIn(res: JSONObject) {
         stop()
         keys.reset()
         keep { put("token", res.getString("token")) }
@@ -545,7 +548,7 @@ class Social(val server: String, private val device: String, private val client:
     /** The conversation's pictures before a message, or the newest ones. */
     fun media(id: String, group: Boolean, before: Long?): Media {
         val res = call("GET", (if (group) "/v1/groups/$id/media" else "/v1/messages/$id/media") + (before?.let { "?before=$it" } ?: ""))
-        return Media(openAll(res.getJSONArray("media").objects(), group), res.optBoolean("more"), res.optBoolean("moderator"))
+        return Media(openAll(res.getJSONArray("media").objects(), group), res.optBoolean("more"), res.optBoolean("moderator"), res.optJSONObject("limits"))
     }
     /** Doors to friends' worlds for a game started from here; kept as long as the launcher, as the game connects later. */
     private val doors by lazy { Lan(server, ::token, {}, { reason -> android.util.Log.i("SlashClient", "lan: $reason") }) }
@@ -578,7 +581,7 @@ class Social(val server: String, private val device: String, private val client:
     /** Puts cosmetics on or off; the answer is the account with what it wears now. */
     fun wear(change: JSONObject) = call("POST", "/v1/me", change).also(::me)
     fun setNick(nick: String) = me(call("POST", "/v1/me/handle", JSONObject().put("handle", nick)))
-    private fun me(j: JSONObject) { if (j.has("id")) state.update { it.copy(me = Me(j)) } }
+    internal fun me(j: JSONObject) { if (j.has("id")) state.update { it.copy(me = Me(j)) } }
 
     private fun loadNotices() = try {
         val list = call("GET", "/v1/me/legal-notices").optJSONArray("notices")?.objects().orEmpty()
@@ -812,6 +815,13 @@ class Social(val server: String, private val device: String, private val client:
         chat(c.id) { put(it, listOf(new), false) }
     }
 
+    /** A group's founder and the server's admin can allow only smaller pictures there. */
+    fun mostPicture(id: String, group: Boolean): Int {
+        val most = if (group) try { call("GET", "/v1/groups/$id/media?limit=1").optJSONObject("limits")?.optInt("maxBytes") ?: 0 } catch (e: SocialError) { 0 } else 0
+        // less what encryption adds
+        return if (most > 64) minOf(MAX_PICTURE, most - 64) else MAX_PICTURE
+    }
+
     fun sendPicture(id: String, group: Boolean, jpeg: ByteArray, w: Int, h: Int): Message {
         if (jpeg.size > MAX_PICTURE) throw SocialError("too_large", 0)
         val seal = sealer(id, group)
@@ -957,6 +967,17 @@ private fun socialText(code: String, wait: Int) = when (code) {
     "handle_taken" -> t("Ten nick ma już ktoś inny.", "Someone else has this nick.")
     "handle_reserved" -> t("Tego nicku nie można wybrać.", "This nick cannot be picked.")
     "handle_cooldown" -> t("Nick możesz zmienić dopiero później.", "You can change your nick only later.")
+    "provider_disabled" -> t("Ten sposób logowania jest wyłączony na serwerze.", "This way to sign in is turned off on the server.")
+    "provider_denied" -> t("Logowanie zostało anulowane.", "The sign-in was cancelled.")
+    "provider_failed" -> t("Nie udało się potwierdzić logowania. Spróbuj ponownie.", "The sign-in could not be confirmed. Try again.")
+    "already_linked" -> t("To konto jest już połączone z innym kontem SlashClient.", "This account is linked to another SlashClient account.")
+    "last_provider" -> t("To jedyny sposób logowania. Najpierw połącz inny.", "This is the only way to sign in. Link another one first.")
+    "not_linked" -> t("To konto nie jest podpięte do żadnego konta SlashClient. Zaloguj się kontem Minecraft i podepnij je w „Konto i czat”.", "This account is not linked to any SlashClient account. Sign in with Minecraft and link it in “Account and chat”.")
+    "banned" -> t("To konto SlashClient jest zablokowane.", "This SlashClient account is banned.")
+    "move_has_files" -> t("Tamto konto ma zrzuty, klipy, zdjęcia w czacie albo profile w chmurze. Zaloguj się na nie i najpierw je usuń albo podepnij tam inny sposób logowania.", "That account has screenshots, clips, chat pictures or cloud profiles. Sign in to it and delete them first, or link another way to sign in there.")
+    "move_has_support" -> t("Tamto konto ma aktywne wsparcie miesięczne. Zaloguj się na nie i najpierw anuluj subskrypcję albo podepnij tam inny sposób logowania.", "That account has active monthly support. Sign in to it and cancel the subscription first, or link another way to sign in there.")
+    "move_banned" -> t("Tamto konto jest zablokowane, więc tego logowania nie da się przenieść.", "That account is banned, so this login cannot be moved.")
+    "config_admin" -> t("Tamto konto jest adminem z konfiguracji serwera, więc tego logowania nie da się przenieść.", "That account is an admin by the server's configuration, so this login cannot be moved.")
     "bad_group_name" -> t("Nazwa grupy: 1–32 znaki.", "Group name: 1–32 characters.")
     "too_many" -> t("Za dużo osób naraz.", "Too many people at once.")
     "too_many_groups" -> t("Jesteś już w zbyt wielu grupach.", "You are in too many groups already.")
@@ -965,6 +986,9 @@ private fun socialText(code: String, wait: Int) = when (code) {
     "too_large" -> t("Obraz jest za duży.", "The picture is too big.")
     "image_quota" -> t("Wysłano dziś za dużo obrazów. Spróbuj jutro.", "Too many pictures sent today. Try tomorrow.")
     "bad_image" -> t("Nie udało się otworzyć albo wysłać obrazu.", "The picture could not be opened or sent.")
+    "media_limit" -> t("Masz już za dużo udostępnionych zrzutów i klipów. Usuń któryś link i spróbuj ponownie.", "You have too many shared screenshots and clips already. Delete a link and try again.")
+    "media_quota" -> t("Twoje udostępnione zrzuty i klipy zajmują już całe miejsce. Usuń któryś link i spróbuj ponownie.", "Your shared screenshots and clips take up all the space. Delete a link and try again.")
+    "bad_media" -> t("Serwer nie przyjął tego pliku.", "The server did not accept this file.")
     "chat_media_full" -> t("Ten czat ma już pełny limit multimediów – usuń stare albo poczekaj.", "This chat's media limit is full – delete old ones or wait.")
     "chat_media_daily" -> t("Wysłano dziś do tego czatu za dużo zdjęć. Spróbuj jutro.", "Too many pictures were sent to this chat today. Try tomorrow.")
     "not_enough_sparks" -> t("Za mało Iskier.", "Not enough Sparks.")

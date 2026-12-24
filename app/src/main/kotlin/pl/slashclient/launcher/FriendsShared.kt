@@ -69,7 +69,7 @@ internal fun MainActivity.PopularServers(known: List<Server>, round: Int, open: 
 // ---- every picture of a conversation in one place (the Multimedia panel on a PC)
 
 /** One page of a conversation's pictures, the newest first, and whether older ones are left. */
-class Media(val list: List<Message>, val more: Boolean, val moderator: Boolean)
+class Media(val list: List<Message>, val more: Boolean, val moderator: Boolean, val limits: JSONObject? = null)
 
 @Composable
 internal fun MainActivity.MediaCard(id: String, group: Boolean, me: String?) {
@@ -77,7 +77,7 @@ internal fun MainActivity.MediaCard(id: String, group: Boolean, me: String?) {
     var sure by remember { mutableStateOf<Sure?>(null) }
     fun load(before: Long?) = talk { s ->
         val next = s.media(id, group, before)
-        media = Media(if (before == null) next.list else media?.list.orEmpty() + next.list, next.more, next.moderator)
+        media = Media(if (before == null) next.list else media?.list.orEmpty() + next.list, next.more, next.moderator, next.limits)
     }
     LaunchedEffect(id) { load(null) }
     val now = media
@@ -87,6 +87,7 @@ internal fun MainActivity.MediaCard(id: String, group: Boolean, me: String?) {
             now == null -> Note(t("Wczytuję…", "Loading…"))
             now.list.isEmpty() -> Note(t("Nie ma tu jeszcze zdjęć.", "There are no pictures here yet."))
         }
+        now?.limits?.let { l -> Note(t("Zdjęcia znikają po ${l.optInt("days")} dniach, największe ${mb(l.optLong("maxBytes"))}, dziennie na osobę: ${l.optInt("perMemberDay")}", "Pictures go away after ${l.optInt("days")} days, ${mb(l.optLong("maxBytes"))} at most, a day per person: ${l.optInt("perMemberDay")}")) }
         for (m in now?.list.orEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (m.picture != null) ChatPicture(m.picture, m.w, m.h, {}) { social!!.picture(m.picture) }
             else Note(t("Zdjęcie zaszyfrowane dla innego urządzenia.", "A picture encrypted for another device."))
@@ -94,7 +95,7 @@ internal fun MainActivity.MediaCard(id: String, group: Boolean, me: String?) {
                 Box(Modifier.weight(1f)) { Note(android.text.format.DateUtils.getRelativeTimeSpanString(m.at).toString()) }
                 if (m.from == me || now?.moderator == true) Tool(Icon.DELETE, t("Usuń zdjęcie", "Delete the picture")) {
                     sure = Sure(t("Usunąć zdjęcie?", "Delete the picture?"), t("Zniknie u wszystkich w tej rozmowie. Tego nie da się cofnąć.", "It disappears for everyone in this chat. This cannot be undone."), t("Usuń", "Delete")) {
-                        talk { s -> s.deletePicture(Chat(id, group), m); media = media?.let { Media(it.list - m, it.more, it.moderator) } }
+                        talk { s -> s.deletePicture(Chat(id, group), m); media = media?.let { Media(it.list - m, it.more, it.moderator, it.limits) } }
                     }
                 }
             }
