@@ -49,7 +49,7 @@ object Mods {
     const val OFF = ".disabled"
 
     /** Mods the launcher itself puts in every profile; a second copy would stop the game. */
-    val oursIds = setOf("fabric-api", "fabric", "slashclient-hud")
+    val oursIds = setOf("fabric-api", "fabric", "slashclient-hud", "slashclient_hud")
 
     /** A world as the place where files go, for datapacks. */
     fun within(profile: Profile, world: File) = profile.copy(dir = world)

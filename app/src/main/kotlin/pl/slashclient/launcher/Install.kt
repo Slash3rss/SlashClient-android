@@ -73,11 +73,25 @@ object Install {
     /** How to start a version (launch.json). */
     fun launch(context: Context, version: String) = JSONObject(open(context, version, "launch.json").bufferedReader().use { it.readText() })
 
+    private const val HUD = "hud.txt"
+    private const val NEOFORGE_HUD = "neoforge.txt"
+    private fun with(context: Context, name: String) = own(context).filter { name in context.assets.list("versions/$it")!! }
+
     /** The version inside the app whose build of our mod also runs in this one; null when there is none. */
-    fun hud(context: Context, version: String) = own(context).filter { "hud.txt" in context.assets.list("versions/$it")!! }.let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
+    fun hud(context: Context, version: String) = with(context, HUD).let { all -> all.firstOrNull { it == version } ?: all.firstOrNull { Mojang.within(version, launch(context, it).optString("mod")) } }
+
+    /** Versions for which our mod was also built for NeoForge. */
+    fun neoForge(context: Context) = with(context, NEOFORGE_HUD)
+
+    /** The list of our mod's parts for this version and loader; null when there is no such build. */
+    private fun hud(context: Context, version: String, loader: Loader) = when (loader) {
+        Loader.FORGE -> null
+        Loader.NEOFORGE -> if (version in neoForge(context)) "versions/$version/$NEOFORGE_HUD" else null
+        else -> hud(context, version)?.let { "versions/$it/$HUD" }
+    }
 
     /** Whether the game of this profile has our mod. */
-    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && !p.loader.installer && hud(context, p.version) != null
+    fun withHud(context: Context, p: Profile) = !p.plain && p.kind != Profile.NO_HUD && hud(context, p.version, p.loader) != null
 
     /** Those of `versions` in which our mod runs. */
     fun modded(context: Context, versions: List<String>) = own(context).map { launch(context, it).optString("mod") }.let { ranges -> versions.filter { v -> ranges.any { Mojang.within(v, it) } } }
@@ -179,8 +193,10 @@ object Install {
         File(dir, "mods").listFiles { f -> f.name.startsWith("fabric-api-") }?.filter { it !in ours }?.forEach { it.delete() }
         val hud = File(dir, "mods/slashclient-hud.jar")
         // a version for which our mod was not built starts without it
-        val mod = hud(context, profile.version)?.takeIf { files.any { it.path.startsWith("mods/fabric-api-") } } // which it needs
-        if (mod != null) putHud(context.assets.open("hud.zip"), context.assets.open("versions/$mod/hud.txt").bufferedReader().use { it.readLines() }, hud)
+        val mod = hud(context, profile.version, profile.loader)
+            // which it needs, but not on NeoForge
+            ?.takeIf { profile.loader == Loader.NEOFORGE || files.any { it.path.startsWith("mods/fabric-api-") } }
+        if (mod != null) putHud(context.assets.open("hud.zip"), context.assets.open(mod).bufferedReader().use { it.readLines() }, hud)
         else hud.delete()
         val launch = launch(context, profile.game)
         if (launch.optBoolean("lwjgl2")) listOf("lwjgl2.jar", "applet.jar").forEach { copyAsset(context, it, File(context.filesDir, it)) }

@@ -22,6 +22,8 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
 ## Jak to działa
 
 - `MainActivity.kt` – ekrany launchera; `Account.kt` – logowanie (token szyfruje Android Keystore); `Install.kt` – pobieranie
+- mod na NeoForge: `cd hud && ./gradlew bundle -Pmc=26.2 -Ploader=neoforge` w repozytorium launchera na PC, a `slashclient-hud-neoforge-<wersja>.jar`
+  ma leżeć w tym samym folderze co pozostałe jary (własna kopia, np. `build/mody`; nie w `dist/hud`, bo launcher na PC wziąłby „neoforge-26.2” za wersję gry)
 - wersje z naszym modem są w `tools/assets.mjs` (`VERSIONS`, `FIXES`); wszystkie inne od 1.0 i snapshoty telefon przygotowuje sam
   z listy Mojanga (`Mojang.kt`, `lwjgl2/`). Java 25 uruchamia je wszystkie; szczegóły: `docs/starsze-wersje.md`
 - mod leży w `hud.zip` raz dla wszystkich wersji, a telefon składa z niego jar (`Install.putHud`); wersja bez zbudowanego jara startuje bez moda

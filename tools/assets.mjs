@@ -58,20 +58,27 @@ add(`assets/indexes/${v.assetIndex.id}.json`, v.assetIndex.url, v.assetIndex.sha
 const vo = `${out}/versions/${MC}`; fs.mkdirSync(vo, { recursive: true });
 fs.writeFileSync(`${vo}/files.txt`, [...files.values()].join('\n'));
 fs.writeFileSync(`${vo}/launch.json`, JSON.stringify({ mainClass: fab.mainClass, classpath: [...new Set(cp)], assetIndex: v.assetIndex.id, version: MC, jvm: fix.jvm, game: fix.game }));
-const jar = path.resolve(mods, `slashclient-hud-${MC}.jar`), dir = `${parts}/${MC}`;
-if (fs.existsSync(jar)) {
+// a build of our mod into parts: where it was unpacked, null when there is none
+const unpack = (name, list) => {
+  const jar = path.resolve(mods, `slashclient-hud-${name}.jar`), dir = `${parts}/${name}`;
+  if (!fs.existsSync(jar)) return null;
   fs.mkdirSync(dir);
   execFileSync(`${JDK}/jar`, ['xf', jar], { cwd: dir });
-  // other versions of the game that this build of the mod says it runs in: the phone puts it there too
-  const l = JSON.parse(fs.readFileSync(`${vo}/launch.json`, 'utf8')); l.mod = JSON.parse(fs.readFileSync(`${dir}/fabric.mod.json`, 'utf8')).depends.minecraft
-    .replace('>=1.21.9 ', '>=1.21.10 '); // it says so, but Fabric API for 1.21.9 has no WorldRenderEvents and the game stops at the start
-  fs.writeFileSync(`${vo}/launch.json`, JSON.stringify(l));
-  fs.writeFileSync(`${vo}/hud.txt`, fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
+  fs.writeFileSync(`${vo}/${list}`, fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => {
     const file = path.join(f.parentPath, f.name), sha = crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
     fs.copyFileSync(file, `${parts}/all/${sha}`);
     return `${sha} ${path.relative(dir, file).replaceAll('\\', '/')}`;
   }).join('\n'));
-} else console.log(`${MC}: no ${jar}, the game will start without our mod`);
+  return dir;
+};
+const dir = unpack(MC, 'hud.txt');
+if (unpack(`neoforge-${MC}`, 'neoforge.txt')) console.log(`${MC}: also for NeoForge`);
+if (dir) {
+  // other versions of the game that this build of the mod says it runs in: the phone puts it there too
+  const l = JSON.parse(fs.readFileSync(`${vo}/launch.json`, 'utf8')); l.mod = JSON.parse(fs.readFileSync(`${dir}/fabric.mod.json`, 'utf8')).depends.minecraft
+    .replace('>=1.21.9 ', '>=1.21.10 '); // it says so, but Fabric API for 1.21.9 has no WorldRenderEvents and the game stops at the start
+  fs.writeFileSync(`${vo}/launch.json`, JSON.stringify(l));
+} else console.log(`${MC}: no slashclient-hud-${MC}.jar, the game will start without our mod`);
 console.log(MC, files.size, 'files');
 }
 run(`${JDK}/jar`, 'cfM', `${out}/hud.zip`, '-C', `${parts}/all`, '.');
