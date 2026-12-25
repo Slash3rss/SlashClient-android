@@ -2,7 +2,7 @@
 # Builds every native library for one ABI into app/src/main/jniLibs: native/build.sh x86_64|arm64-v8a [only this one]
 set -e
 cd "$(dirname "$0")/.."
-ABI=$1; NDK=D:/Android/Sdk/ndk/30.0.16248370; OUT=app/src/main/jniLibs/$ABI; B=build/native-$ABI
+. native/ndk.sh; ABI=$1; OUT=app/src/main/jniLibs/$ABI; B=build/native-$ABI
 mkdir -p $OUT $B
 build() { # name, source, targets, options...
   local n=$1 s=$2 t=$3; shift 3
@@ -21,7 +21,7 @@ build spvc third_party/SPIRV-Cross spirv-cross-c-shared -DSPIRV_CROSS_SHARED=ON 
 build shaderc third_party/shaderc shaderc_shared -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-u,spvSoftwareVersionString,-u,spvFuzzerOptionsCreate,-u,spvReducerOptionsCreate" &
 [ $ABI != arm64-v8a ] || build adrenotools third_party/libadrenotools "" -DBUILD_SHARED_LIBS=ON &
 wait
-STRIP=$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe
+STRIP=$BIN/llvm-strip$EXE
 put() { cp "$(ls $B/$1 | head -1)" $OUT/$2 && $STRIP --strip-unneeded $OUT/$2; }
 for l in lwjgl lwjgl_opengl lwjgl_stb lwjgl_vma lwjgl_tinyfd lwjgl333 lwjgl333_opengl lwjgl333_stb lwjgl341_vma glfw slashgame slashvulkan slashz; do put slash/lib$l.so lib$l.so; done
 put sdl/libSDL3.so libSDL3.so
@@ -36,5 +36,5 @@ put spvc/libspirv-cross-c-shared.so libspirv-cross.so
 put shaderc/libshaderc/libshaderc_shared.so libshaderc.so
 unzip -p downloads/jna.aar jni/$ABI/libjnidispatch.so > $OUT/libjnidispatch.so
 T=$ABI; [ $ABI = arm64-v8a ] && T=aarch64
-cp $NDK/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/lib/$T-linux-android/libc++_shared.so $OUT/ # the Java needs it
+cp $BIN/../sysroot/usr/lib/$T-linux-android/libc++_shared.so $OUT/ # the Java needs it
 ls -la $OUT

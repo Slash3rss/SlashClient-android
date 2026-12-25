@@ -1,0 +1,207 @@
+name: Build
+
+# Tests the launcher and builds it on every push. A tag like v0.4 also signs the APK and makes a release of it.
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+    paths-ignore: ['**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # our mod for every game and loader it supports; the same code is built only once
+  hud:
+    name: Wersje moda
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.list.outputs.key }}
+      versions: ${{ steps.list.outputs.versions }}
+      made: ${{ steps.made.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Slash3rss/SlashClient
+      - id: list
+        run: |
+          echo "key=hud-$(git rev-parse HEAD:hud)" >> "$GITHUB_OUTPUT"
+          echo "versions=$(basename -s .properties hud/versions/*.properties | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+      - id: made
+        uses: actions/cache/restore@v6
+        with:
+          path: jars
+          key: ${{ steps.list.outputs.key }}
+          lookup-only: true
+
+  hud-build:
+    name: Mod na ${{ matrix.mc }}
+    needs: hud
+    if: needs.hud.outputs.made != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ${{ fromJson(needs.hud.outputs.versions) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Slash3rss/SlashClient
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - working-directory: hud
+        run: |
+          mkdir ../jars
+          # Maven Central at times refuses GitHub's machines for a while
+          build() { for wait in 30 90 0; do ./gradlew build bundle -Pmc=${{ matrix.mc }} --no-daemon "$@" && return; sleep $wait; done; return 1; }
+          build
+          cp build/bundle/*.jar ../jars/
+          for loader in neoforge forge; do
+            grep -q "^${loader}_version=" versions/${{ matrix.mc }}.properties || continue
+            build -Ploader=$loader
+            cp build/bundle/*.jar ../jars/
+          done
+          ls -la ../jars
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jars-${{ matrix.mc }}
+          path: jars/*.jar
+
+  # SDL, OpenGL, the graphics driver and the rest: built again only when something in native/ or the sources changes
+  native:
+    name: Biblioteki
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - id: made
+        uses: actions/cache@v6
+        with:
+          # with what tools/assets.mjs needs of the sources: Java and the licences
+          path: |
+            app/src/main/jniLibs/arm64-v8a
+            downloads/jre*-android-arm64.tar.xz
+            third_party/SDL/LICENSE.txt
+            third_party/lwjgl3/LICENSE.md
+            third_party/openal-soft/COPYING
+            third_party/freetype/docs/FTL.TXT
+            third_party/libffi/LICENSE
+            third_party/SPIRV-Cross/LICENSE
+            third_party/shaderc/LICENSE
+            third_party/mesa/docs/license.rst
+            third_party/libadrenotools/LICENSE
+            third_party/zlib/LICENSE
+          key: native-${{ hashFiles('native/**', 'tools/fetch-sources.sh', 'tools/turnip.sh') }}
+      - if: steps.made.outputs.cache-hit != 'true'
+        name: Build
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build meson flex bison glslang-tools python3-venv python3-mako python3-yaml python3-packaging
+          # the newer NDK for everything but Turnip, which is made with the one it was tried on phones with
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;30.0.16248370' 'ndk;27.2.12479018' > /dev/null
+          export ANDROID_NDK=$ANDROID_HOME/ndk/30.0.16248370
+          ARCH=arm64 bash tools/fetch-sources.sh
+          bash native/build.sh arm64-v8a
+          # before OpenGL, which changes Mesa's sources
+          mkdir -p build/turnip && cd build/turnip
+          bash ../../tools/turnip.sh ../../third_party/mesa "$ANDROID_HOME/ndk/27.2.12479018"
+          cp libvulkan_freedreno.so ../../app/src/main/jniLibs/arm64-v8a/ && cd ../..
+          bash native/gl/build.sh arm64-v8a
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native
+          path: |
+            app/src/main/jniLibs
+            downloads/jre*-android-arm64.tar.xz
+            third_party/*/LICENSE*
+            third_party/openal-soft/COPYING
+            third_party/freetype/docs/FTL.TXT
+            third_party/mesa/docs/license.rst
+          retention-days: 1
+
+  app:
+    name: Testy i APK
+    needs: [hud, hud-build, native]
+    if: ${{ !cancelled() && needs.hud.result == 'success' && needs.hud-build.result != 'failure' && needs.native.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+          cache: gradle
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: needs.hud.outputs.made == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: jars
+          key: ${{ needs.hud.outputs.key }}
+          fail-on-cache-miss: true
+      - if: needs.hud.outputs.made != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: jars-*
+          path: jars
+          merge-multiple: true
+      - if: needs.hud.outputs.made != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: jars
+          key: ${{ needs.hud.outputs.key }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: native
+      - run: node --network-family-autoselection-attempt-timeout=3000 tools/assets.mjs arm64-v8a jars
+      - run: ./gradlew testDebugUnitTest assembleRelease -Pabi=arm64-v8a
+      # not signed yet: phones refuse it
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk-niepodpisane
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/output-metadata.json
+
+  # The only job that sees the owner's key, and nothing but Google's signing tool runs in it before the key is gone
+  release:
+    name: Wydanie
+    if: ${{ !cancelled() && needs.app.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: app
+    environment: wydanie
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk-niepodpisane
+          path: apk
+      - name: Sign
+        env:
+          KEY_BASE64: ${{ secrets.KEY_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: bash tools/podpisz.sh apk
+      - name: Publish
+        run: |
+          node tools/wydanie.mjs apk
+          new=$(grep -oP '^versionCode: \K\d+' build/wydanie/latest-android.yml)
+          [ "$TAG" = "v$(grep -oP '^version: \K.+' build/wydanie/latest-android.yml)" ] || { echo "::error::the tag is $TAG, versionName in app/build.gradle is something else"; exit 1; }
+          # phones look only at versionCode: with the same one nobody would get the update
+          if gh release download -p latest-android.yml -D old; then
+            [ "$new" -gt "$(grep -oP '^versionCode: \K\d+' old/latest-android.yml)" ] || { echo "::error::raise versionCode in app/build.gradle"; exit 1; }
+          fi
+          notes=(--generate-notes); [ ! -f "release-notes/$TAG.md" ] || notes=(--notes-file "release-notes/$TAG.md")
+          gh release create "$TAG" build/wydanie/* --title "SlashClient na Androida ${TAG#v}" "${notes[@]}"

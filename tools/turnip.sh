@@ -19,5 +19,5 @@ X
 [ -f out/build.ninja ] || meson setup out $MESA --cross-file cross.ini -Dbuildtype=release -Db_ndebug=true -Dplatforms=android -Dplatform-sdk-version=34 -Dandroid-stub=true \
   -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Degl=disabled -Dgbm=disabled -Dglx=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
   -Dllvm=disabled -Dzstd=disabled -Dexpat=disabled -Dxmlconfig=disabled -Dbuild-tests=false -Dvideo-codecs= -Dshader-cache=enabled > setup.log 2>&1 || { tail -25 setup.log; exit 1; }
-nice ninja -C out -j8 src/freedreno/vulkan/libvulkan_freedreno.so > build.log 2>&1 || { grep -E "error|FAILED" build.log | head -20; tail -3 build.log; exit 1; }
+nice ninja -C out -j$(nproc) src/freedreno/vulkan/libvulkan_freedreno.so > build.log 2>&1 || { grep -E "error|FAILED" build.log | head -20; tail -3 build.log; exit 1; }
 cp out/src/freedreno/vulkan/libvulkan_freedreno.so . && $N/llvm-strip --strip-unneeded libvulkan_freedreno.so; ls -la libvulkan_freedreno.so; $N/llvm-readelf -d libvulkan_freedreno.so | grep -E "NEEDED|SONAME"; $N/llvm-nm -D --defined-only libvulkan_freedreno.so

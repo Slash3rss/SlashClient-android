@@ -6,7 +6,9 @@ dotykiem, światy i ustawienia. Java 25, SDL3 i Vulkan, bez kodu z innych launch
 
 ## Budowanie
 
-1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs`
+Robi to też GitHub po każdej zmianie (`.github/workflows/build.yml`). U siebie:
+
+1. NDK 30.0.16248370 w `D:\Android\Sdk`, JDK 21 w `JAVA_HOME`, JDK 25 do `tools/assets.mjs` (na Linuksie ścieżki w `ANDROID_NDK` i `JAVA_HOME_25_X64`)
 2. `bash tools/fetch-sources.sh`
 3. `bash native/build.sh arm64-v8a` (emulator: `x86_64`), potem `bash native/gl/build.sh arm64-v8a` – OpenGL dla starszych wersji gry
    i `tools/turnip.sh` (na Linuksie): `libvulkan_freedreno.so` do `app/src/main/jniLibs/arm64-v8a`
@@ -18,6 +20,22 @@ buduje, instaluje i dochodzi do menu gry. W wersji debug plik `files/test-offlin
 
 Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są tylko u niego (`D:\Klucze`,
 `%USERPROFILE%\.gradle\gradle.properties`), a paczki arm64 podpisują się nim same.
+
+## Wydanie
+
+1. podnieś `versionCode` i `versionName` w `app/build.gradle`, dopisz notki `release-notes/v<versionName>.md`
+2. commit, tag `v<versionName>`, push `master`, a gdy się zbuduje – tagu: GitHub buduje, podpisuje i robi wydanie z APK i `latest-android.yml`
+
+Klucz do podpisu jest w sekretach środowiska `wydanie` w ustawieniach repozytorium. Właściciel wpisuje go raz, u siebie w PowerShellu
+(drugie polecenie pyta o hasło):
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('D:\Klucze\slashclient-upload.jks')) | gh secret set KEY_BASE64 --env wydanie -R Slash3rss/SlashClient-android
+```
+
+```powershell
+gh secret set KEY_PASSWORD --env wydanie -R Slash3rss/SlashClient-android
+```
 
 ## Jak to działa
 
@@ -42,19 +60,6 @@ Stały podpis: właściciel raz uruchamia `tools/klucz.ps1`. Klucz i hasło są 
   próba bez gry: `bash native/gl/test/run.sh x86_64 emulator-5590`
 - `native/aligned.h` – Android odmawia pamięci z wyrównaniem poniżej 8 bajtów
 
-## Cudze części i ich licencje
+## Licencja
 
-| Część | Licencja |
-|---|---|
-| SDL3 (także `app/src/main/java/org/libsdl`, ze zmianami oznaczonymi „SlashClient”) | zlib |
-| LWJGL 3.4.3 | BSD-3-Clause |
-| libffi, SPIRV-Cross, shaderc | MIT, Apache-2.0, Apache-2.0 |
-| Mesa 25.1.9 (Turnip, `libvulkan_freedreno.so`, i OpenGL przez Vulkana, `libslashgl.so`; zmiany w `native/gl/mesa.patch`) | MIT |
-| libadrenotools | BSD-2-Clause |
-| FreeType | FTL |
-| OpenAL Soft | LGPL-2.0 (osobna biblioteka, da się podmienić) |
-| JNA | Apache-2.0 / LGPL-2.1 |
-| OpenJDK 25 na Androida (AngelAuraMC/angelauramc-openjdk-build) | GPL-2.0 z wyjątkiem Classpath |
-
-Teksty licencji są w aplikacji. Przed udostępnieniem komukolwiek: źródła Javy i OpenAL Soft do pobrania oraz stały klucz podpisu.
-Plików Minecrafta nie dołączamy, launcher pobiera je od Mojanga.
+[LICENSE.md](LICENSE.md): kod na GPL-3.0, nazwa, logo i grafiki SlashClient zastrzeżone. Cudze części: [THIRD-PARTY.md](THIRD-PARTY.md).

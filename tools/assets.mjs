@@ -19,7 +19,7 @@ const FIXES = [
   { from: '1.20.1', to: '1.21.11', libraries: { 'net.java.dev.jna:jna': '5.17.0', 'net.java.dev.jna:jna-platform': '5.17.0' }, jvm: [GLFW, '-Dslash.lwjgl=333'], game: [] },
 ];
 const older = (a, b) => { const [x, y] = [a, b].map((v) => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0); return false; };
-const JDK = 'C:/Program Files/Eclipse Adoptium/jdk-25.0.1.8-hotspot/bin', run = (c, ...a) => execFileSync(c, a, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1e9 });
+const JDK = `${process.env.JAVA_HOME_25_X64 ?? 'C:/Program Files/Eclipse Adoptium/jdk-25.0.1.8-hotspot'}/bin`, run = (c, ...a) => execFileSync(c, a, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1e9 });
 const out = 'build/assets/common'; fs.mkdirSync(out, { recursive: true });
 const json = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r.json(); };
 const bytes = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return Buffer.from(await r.arrayBuffer()); };
@@ -133,7 +133,7 @@ for (const [m, names] of [['opengl', ['GL11', 'GL15', 'GL20', 'GL21', 'ARBShader
   }
 }
 for (const f of fs.readdirSync('lwjgl2/new', { recursive: true })) if (f.endsWith('.java')) sources.push(path.join('lwjgl2/new', f));
-run(`${JDK}/javac`, '--release', '8', '-Xlint:-options', '-nowarn', '-encoding', 'UTF-8', '-cp', [...jars, 'jsr305'].map((j) => `${L2}/${j}.jar`).join(';'), '-d', `${L2}/classes`, ...sources);
+run(`${JDK}/javac`, '--release', '8', '-Xlint:-options', '-nowarn', '-encoding', 'UTF-8', '-cp', [...jars, 'jsr305'].map((j) => `${L2}/${j}.jar`).join(path.delimiter), '-d', `${L2}/classes`, ...sources);
 run(`${JDK}/jar`, 'cf', `${out}/lwjgl2.jar`, '-C', `${L2}/classes`, '.');
 fs.mkdirSync(`${L2}/desktop`);
 run(`${JDK}/javac`, '-nowarn', '-Xlint:-removal', '--patch-module', 'java.desktop=lwjgl2/desktop', '-d', `${L2}/desktop`, 'lwjgl2/desktop/java/applet/Applet.java');
